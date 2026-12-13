@@ -159,11 +159,11 @@ export default function LandingPage() {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
           {[
-            { icon: CreditCard, title: 'Custom Rate Card Builder', desc: 'Set your own prices in Naira for Chat, Audio, Video, and Follow-up consultations with transparent earnings breakdowns.' },
+            { icon: CreditCard, title: 'Flexible Care Options', desc: 'Offer Chat, Audio, Video, and Follow-up consultations tailored to your patients\' needs, comfort, and schedule.' },
             { icon: Calendar, title: 'Availability & Scheduling', desc: 'Control your working hours, consultation slots, breaks, and daily limits with automatic double-booking prevention.' },
             { icon: Link2, title: 'Consultation Link Generator', desc: 'Generate secure, rate-card-linked booking URLs to share with your existing patients on WhatsApp, SMS, or Email.' },
             { icon: Brain, title: 'AI Clinical Copilot', desc: 'Real-time clinical marker detection, audio transcription, and doctor-approved structured consultation summaries.' },
-            { icon: Wallet, title: 'Earnings & Source Analytics', desc: 'Track revenue from personal links vs. the public marketplace, platform commissions, and payouts in one place.' },
+            { icon: Wallet, title: 'Patient Continuity & Follow-Up', desc: 'Maintain longitudinal medical records, track follow-up care, and build lasting relationships with every patient you serve.' },
             { icon: HeartHandshake, title: 'Nursing Digital Practice', desc: 'Dedicated workspace for NMCN-verified nurses offering approved maternal, child health, and telenursing services.' },
           ].map((item) => (
             <div key={item.title} className="bg-white p-6 rounded-2xl border border-border shadow-sm space-y-3">
