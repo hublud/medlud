@@ -36,7 +36,8 @@ export async function POST(req: Request) {
                 status: 'in-progress',
                 // updated_at is usually automatic
             })
-            .match({ id: consultationId, doctor_id: null }) // Extra check for null
+            .eq('id', consultationId)
+            .is('doctor_id', null)
             .select()
             .single();
 

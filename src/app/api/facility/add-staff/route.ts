@@ -53,7 +53,20 @@ export async function POST(req: NextRequest) {
                     .maybeSingle();
 
                 if (!staffCheck) {
-                    return NextResponse.json({ error: 'Unauthorized: You are not active staff of this facility.' }, { status: 403 });
+                    const { data: profileCheck } = await supabaseAdmin
+                        .from('profiles')
+                        .select('role, facility_id')
+                        .eq('id', user.id)
+                        .maybeSingle();
+
+                    const isFacilityAdmin = profileCheck && (
+                        profileCheck.role === 'admin' ||
+                        (profileCheck.role === 'partner' && profileCheck.facility_id === facilityId)
+                    );
+
+                    if (!isFacilityAdmin) {
+                        return NextResponse.json({ error: 'Unauthorized: You are not active staff or administrator of this facility.' }, { status: 403 });
+                    }
                 }
             }
         }
