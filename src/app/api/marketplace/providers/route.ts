@@ -4,20 +4,25 @@ import { supabaseAdmin } from '@/lib/supabase';
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
-    const type = searchParams.get('type') || 'doctor'; // 'doctor' | 'nurse'
+    const type = searchParams.get('type') || 'all'; // 'all' | 'doctor' | 'nurse' | 'midwife'
     const q = (searchParams.get('q') || '').toLowerCase();
     const speciality = (searchParams.get('speciality') || '').toLowerCase();
     const location = (searchParams.get('location') || '').toLowerCase();
     const consultationType = (searchParams.get('consultationType') || '').toLowerCase();
     const maxPrice = searchParams.get('maxPrice') ? Number(searchParams.get('maxPrice')) : null;
 
-    const { data: practices, error } = await (supabaseAdmin as any)
+    let query = (supabaseAdmin as any)
       .from('provider_practices')
       .select('*')
-      .eq('provider_type', type)
       .eq('is_verified', true)
       .eq('is_published', true)
       .order('created_at', { ascending: false });
+
+    if (type !== 'all') {
+      query = query.eq('provider_type', type);
+    }
+
+    const { data: practices, error } = await query;
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
@@ -25,29 +30,46 @@ export async function GET(req: NextRequest) {
 
     const providerIds = (practices || []).map((p: any) => p.provider_id);
     let servicesMap: Record<string, any[]> = {};
+    let ratingsMap: Record<string, { sum: number; count: number }> = {};
 
     if (providerIds.length > 0) {
-      const { data: services } = await (supabaseAdmin as any)
-        .from('provider_services')
-        .select('*')
-        .in('provider_id', providerIds)
-        .eq('is_published', true)
-        .eq('is_enabled', true)
-        .eq('is_admin_approved', true);
+      const [{ data: services }, { data: ratings }] = await Promise.all([
+        (supabaseAdmin as any)
+          .from('provider_services')
+          .select('*')
+          .in('provider_id', providerIds)
+          .eq('is_published', true)
+          .eq('is_enabled', true)
+          .eq('is_admin_approved', true),
+        (supabaseAdmin as any)
+          .from('staff_ratings')
+          .select('staff_id, rating')
+          .in('staff_id', providerIds),
+      ]);
 
       (services || []).forEach((s: any) => {
         if (!servicesMap[s.provider_id]) servicesMap[s.provider_id] = [];
         servicesMap[s.provider_id].push(s);
+      });
+
+      (ratings || []).forEach((r: any) => {
+        if (!ratingsMap[r.staff_id]) ratingsMap[r.staff_id] = { sum: 0, count: 0 };
+        ratingsMap[r.staff_id].sum += Number(r.rating);
+        ratingsMap[r.staff_id].count += 1;
       });
     }
 
     let results = (practices || []).map((p: any) => {
       const services = servicesMap[p.provider_id] || [];
       const minPrice = services.length > 0 ? Math.min(...services.map((s: any) => Number(s.price_ngn))) : null;
+      const rInfo = ratingsMap[p.provider_id];
+      const avg_rating = rInfo && rInfo.count > 0 ? Math.round((rInfo.sum / rInfo.count) * 10) / 10 : null;
       return {
         ...p,
         services,
         min_price_ngn: minPrice,
+        avg_rating,
+        rating_count: rInfo?.count || 0,
       };
     });
 

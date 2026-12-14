@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
-import { Wallet, TrendingUp, Link2, Globe, ArrowDownToLine } from 'lucide-react';
+import { Wallet, TrendingUp, Link2, Globe, ArrowDownToLine, ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 
 export default function DoctorEarningsPage() {
@@ -43,7 +44,10 @@ export default function DoctorEarningsPage() {
     <div className="p-6 max-w-6xl mx-auto space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary bg-primary/10 px-2.5 py-1 rounded-full mb-2">
+          <Link href="/dashboard/doctor" className="inline-flex items-center gap-1.5 text-xs font-medium text-text-secondary hover:text-primary mb-2">
+            <ArrowLeft size={14} /> Back to Dashboard
+          </Link>
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary bg-primary/10 px-2.5 py-1 rounded-full mb-2 ml-2">
             <Wallet size={14} /> MY EARNINGS
           </span>
           <h1 className="text-2xl sm:text-3xl font-bold text-text-primary">Earnings & Payouts</h1>

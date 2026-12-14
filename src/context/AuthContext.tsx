@@ -148,7 +148,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 // Get initial session directly with timeout to prevent silent hangs
                 const { data: { session: initialSession }, error } = (await withTimeout(
                     supabase.auth.getSession(),
-                    4000,
+                    10000,
                     'Session fetch timeout'
                 )) as any;
 

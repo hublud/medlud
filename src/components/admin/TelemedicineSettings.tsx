@@ -91,70 +91,8 @@ export const TelemedicineSettings = () => {
                 <div className="space-y-6 pt-4 md:pt-0">
                     <h3 className="font-bold text-gray-900 flex items-center gap-2 mb-4">
                         <DollarSign size={18} className="text-emerald-500" />
-                        Default Pricing & Commission
+                        Platform Commission
                     </h3>
-
-                    <div>
-                        <label className="block text-sm font-semibold text-gray-700 mb-1">Base Chat Price (₦)</label>
-                        <input
-                            type="number"
-                            value={settings.chat_price}
-                            onChange={(e) => setSettings({ ...settings, chat_price: e.target.value })}
-                            className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
-                        />
-                        <p className="text-xs text-gray-500 mt-1">Default cost for chat ("Talk to a Doctor").</p>
-                    </div>
-
-                    <div>
-                        <label className="block text-sm font-semibold text-blue-700 mb-1">Base Voice Price (₦)</label>
-                        <input
-                            type="number"
-                            value={settings.voice_price}
-                            onChange={(e) => setSettings({ ...settings, voice_price: e.target.value })}
-                            className="w-full px-4 py-2 rounded-lg border border-blue-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                        />
-                        <p className="text-xs text-gray-500 mt-1">Default cost for audio/voice calls.</p>
-                    </div>
-
-                    <div>
-                        <label className="block text-sm font-semibold text-gray-700 mb-1">Base Video Price (₦)</label>
-                        <input
-                            type="number"
-                            value={settings.video_price}
-                            onChange={(e) => setSettings({ ...settings, video_price: e.target.value })}
-                            className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
-                        />
-                    </div>
-
-                    <div className="pt-4 border-t border-gray-50">
-                        <label className="block text-sm font-semibold text-teal-700 mb-1">Specialist Chat Price (₦)</label>
-                        <input
-                            type="number"
-                            value={settings.specialist_chat_price}
-                            onChange={(e) => setSettings({ ...settings, specialist_chat_price: e.target.value })}
-                            className="w-full px-4 py-2 rounded-lg border border-teal-200 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
-                        />
-                    </div>
-
-                    <div className="pt-4 border-t border-gray-50">
-                        <label className="block text-sm font-semibold text-blue-700 mb-1">Specialist Voice Price (₦)</label>
-                        <input
-                            type="number"
-                            value={settings.specialist_voice_price || ''}
-                            onChange={(e) => setSettings({ ...settings, specialist_voice_price: e.target.value })}
-                            className="w-full px-4 py-2 rounded-lg border border-blue-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                        />
-                    </div>
-
-                    <div>
-                        <label className="block text-sm font-semibold text-teal-700 mb-1">Specialist Video Price (₦)</label>
-                        <input
-                            type="number"
-                            value={settings.specialist_video_price}
-                            onChange={(e) => setSettings({ ...settings, specialist_video_price: e.target.value })}
-                            className="w-full px-4 py-2 rounded-lg border border-teal-200 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
-                        />
-                    </div>
 
                     <div>
                         <label className="block text-sm font-semibold text-gray-700 mb-1">Platform Commission (%)</label>

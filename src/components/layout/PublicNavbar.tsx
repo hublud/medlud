@@ -4,15 +4,20 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { Menu, X, ChevronDown, Search, Stethoscope, HeartHandshake } from 'lucide-react';
+import { Menu, X, ChevronDown, Search, Stethoscope, HeartHandshake, User } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { useAuth } from '@/context/AuthContext';
+import { getRedirectPath } from '@/utils/redirects';
 
 export function PublicNavbar() {
   const router = useRouter();
+  const { user, profile } = useAuth();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchType, setSearchType] = useState<'doctor' | 'nurse'>('doctor');
+
+  const dashboardHref = profile ? getRedirectPath(profile) : '/dashboard/patient';
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -75,16 +80,26 @@ export function PublicNavbar() {
                 <Search size={20} />
               </button>
 
-              <Link href="/login">
-                <Button variant="outline" size="sm" className="px-3 py-1.5 text-xs sm:text-sm whitespace-nowrap border-primary/20">
-                  Login
-                </Button>
-              </Link>
-              <Link href="/join">
-                <Button variant="primary" size="sm" className="px-3 py-1.5 text-xs sm:text-sm whitespace-nowrap shadow-md shadow-primary/10">
-                  Join Medlud
-                </Button>
-              </Link>
+              {user ? (
+                <Link href={dashboardHref}>
+                  <Button variant="primary" size="sm" className="px-3 py-1.5 text-xs sm:text-sm whitespace-nowrap shadow-md shadow-primary/10 flex items-center gap-1.5">
+                    <User size={15} /> Account
+                  </Button>
+                </Link>
+              ) : (
+                <>
+                  <Link href="/login">
+                    <Button variant="outline" size="sm" className="px-3 py-1.5 text-xs sm:text-sm whitespace-nowrap border-primary/20">
+                      Login
+                    </Button>
+                  </Link>
+                  <Link href="/join">
+                    <Button variant="primary" size="sm" className="px-3 py-1.5 text-xs sm:text-sm whitespace-nowrap shadow-md shadow-primary/10">
+                      Join Medlud
+                    </Button>
+                  </Link>
+                </>
+              )}
 
               <button
                 onClick={() => setIsMenuOpen(!isMenuOpen)}

@@ -29,19 +29,15 @@ import { useRouter } from 'next/navigation';
 
 const sidebarItems = [
     { name: 'Overview', href: '/admin', icon: LayoutDashboard },
-    { name: 'Analytics', href: '/admin/analytics', icon: BarChart3 },
-    { name: 'Partnered Facilities', href: '/admin/facilities', icon: Hospital },
-    { name: 'SaaS Subscriptions', href: '/admin/saas', icon: ShieldCheck },
-    { name: 'User Management', href: '/admin/users', icon: Users },
-    { name: 'Staff Management', href: '/admin/staff', icon: ShieldCheck },
-    { name: 'Staff Performance', href: '/admin/staff-performance', icon: TrendingUp },
+    { name: 'Provider Applications', href: '/admin/provider-applications', icon: ShieldCheck },
+    { name: 'Patients', href: '/admin/users', icon: Users },
+    { name: 'Doctors & Nurses', href: '/admin/staff', icon: Brain },
     { name: 'Appointments', href: '/admin/appointments', icon: Calendar },
+    { name: 'Consultations', href: '/admin/telemedicine-logs', icon: Phone },
     { name: 'Financials & Payouts', href: '/admin/financials', icon: Landmark },
-    { name: 'Monitoring', href: '/admin/monitoring', icon: Activity },
-    { name: 'Telemedicine Logs', href: '/admin/telemedicine-logs', icon: Phone },
-    { name: 'Mental Health Resources', href: '/admin/mental-health-resources', icon: Heart },
-    { name: 'Health Tips', href: '/admin/health-tips', icon: Lightbulb },
-    { name: 'Settings', href: '/admin/settings', icon: Settings },
+    { name: 'Analytics', href: '/admin/analytics', icon: BarChart3 },
+    { name: 'Monitoring & Audit', href: '/admin/monitoring', icon: Activity },
+    { name: 'Platform Settings', href: '/admin/settings', icon: Settings },
 ];
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {

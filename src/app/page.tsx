@@ -54,9 +54,9 @@ export default function LandingPage() {
                   Find a Doctor or Nurse <ArrowRight size={18} />
                 </Button>
               </Link>
-              <Link href="/welcome">
+              <Link href="/join">
                 <Button variant="outline" size="lg" className="px-6 py-3.5 text-base border-2 hover:bg-gray-50">
-                  Create Patient Account
+                  Create Account
                 </Button>
               </Link>
             </div>

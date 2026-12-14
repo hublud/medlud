@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import {
     Search,
     Filter,
@@ -12,6 +13,7 @@ import {
     Shield,
     Trash2,
     Edit2,
+    Eye,
     RefreshCcw,
     Loader2
 } from 'lucide-react';
@@ -48,6 +50,7 @@ export default function UserManagementPage() {
             const { data, error } = await supabase
                 .from('profiles')
                 .select('*')
+                .in('role', ['patient', 'user'])
                 .order('created_at', { ascending: false });
 
             if (error) throw error;
@@ -271,6 +274,13 @@ export default function UserManagementPage() {
                                         </td>
                                         <td className="px-6 py-4">
                                             <div className="flex items-center gap-2">
+                                                <Link
+                                                    href={`/admin/users/${user.id}`}
+                                                    className="p-2 hover:bg-white hover:shadow-sm border border-transparent hover:border-gray-200 rounded-lg transition-all text-gray-400 hover:text-primary"
+                                                    title="View Patient Details & Logs"
+                                                >
+                                                    <Eye size={18} />
+                                                </Link>
                                                 <button
                                                     onClick={() => openEditModal(user)}
                                                     className="p-2 hover:bg-white hover:shadow-sm border border-transparent hover:border-gray-200 rounded-lg transition-all text-gray-400 hover:text-primary"

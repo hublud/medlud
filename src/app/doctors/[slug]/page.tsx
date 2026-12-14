@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation';
 import { supabaseAdmin } from '@/lib/supabase';
 import { PublicNavbar } from '@/components/layout/PublicNavbar';
 import { Button } from '@/components/ui/Button';
-import { ShieldCheck, MapPin, Clock, Video, Phone, MessageSquare, Calendar } from 'lucide-react';
+import { ShieldCheck, MapPin, Clock, Video, Phone, MessageSquare, Calendar, ArrowLeft } from 'lucide-react';
 
 export default async function PublicPracticePage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -35,6 +35,9 @@ export default async function PublicPracticePage({ params }: { params: Promise<{
       <PublicNavbar />
 
       <main className="pt-24 pb-20 px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto space-y-6">
+        <Link href="/find-doctor" className="inline-flex items-center gap-1.5 text-sm font-medium text-text-secondary hover:text-primary">
+          <ArrowLeft size={16} /> Back to Marketplace
+        </Link>
         {/* Header Card */}
         <div className="bg-white rounded-3xl border border-border p-6 sm:p-8 shadow-sm">
           <div className="flex flex-col sm:flex-row gap-6 items-start">

@@ -163,13 +163,13 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
                     </div>
                     
                     <h2 className="text-2xl font-bold text-center text-zinc-900 dark:text-zinc-50 mb-3">
-                        {isPermissionDenied ? 'Access Denied to Session' : 'Consultation Not Found'}
+                        {isPermissionDenied ? 'Access Denied to Session' : 'Session Unavailable or Expired'}
                     </h2>
                     
                     <p className="text-center text-zinc-500 dark:text-zinc-400 text-sm mb-6 leading-relaxed">
                         {isPermissionDenied 
                             ? "This telemedicine session exists, but your currently logged-in account does not have permission to access it."
-                            : "We couldn't retrieve the requested virtual consultation. The link may be broken or the session might not exist in this facility database."}
+                            : "This consultation session may have expired, been completed, or the session link is no longer active."}
                     </p>
 
                     {/* Diagnostic Panels */}

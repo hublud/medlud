@@ -4,11 +4,12 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { PublicNavbar } from '@/components/layout/PublicNavbar';
 import { Button } from '@/components/ui/Button';
-import { Search, MapPin, ShieldCheck, Stethoscope, Video, Phone, MessageSquare, Clock, Filter } from 'lucide-react';
+import { Search, MapPin, ShieldCheck, Stethoscope, Video, Phone, MessageSquare, Clock, Filter, Star } from 'lucide-react';
 
 export default function FindDoctorPage() {
   const [providers, setProviders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [providerType, setProviderType] = useState('all');
   const [q, setQ] = useState('');
   const [speciality, setSpeciality] = useState('');
   const [location, setLocation] = useState('');
@@ -18,7 +19,7 @@ export default function FindDoctorPage() {
   const fetchDoctors = async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({ type: 'doctor' });
+      const params = new URLSearchParams({ type: providerType });
       if (q) params.set('q', q);
       if (speciality) params.set('speciality', speciality);
       if (location) params.set('location', location);
@@ -46,13 +47,13 @@ export default function FindDoctorPage() {
       <main className="pt-24 pb-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
         <div className="mb-8">
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-primary/10 text-primary mb-3">
-            <ShieldCheck size={14} /> MDCN Verified Doctors
+            <ShieldCheck size={14} /> Verified Healthcare Professionals
           </span>
           <h1 className="text-3xl sm:text-4xl font-bold text-text-primary tracking-tight">
-            Find a Doctor on Medlud
+            Find a Healthcare Professional
           </h1>
           <p className="text-text-secondary mt-2 max-w-2xl">
-            Browse verified doctors with their own digital practices, transparent rate cards, and real-time availability.
+            Browse verified doctors, nurses, and midwives with their own digital practices, transparent rate cards, and real-time availability.
           </p>
         </div>
 
@@ -68,6 +69,16 @@ export default function FindDoctorPage() {
                 className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
               />
             </div>
+            <select
+              value={providerType}
+              onChange={(e) => setProviderType(e.target.value)}
+              className="w-full px-3 py-2.5 rounded-xl border border-border text-sm bg-white focus:outline-none focus:ring-2 focus:ring-primary/30"
+            >
+              <option value="all">All Professionals</option>
+              <option value="doctor">Doctor</option>
+              <option value="nurse">Nurse</option>
+              <option value="midwife">Midwife</option>
+            </select>
             <input
               value={speciality}
               onChange={(e) => setSpeciality(e.target.value)}
@@ -143,7 +154,18 @@ export default function FindDoctorPage() {
                         <ShieldCheck size={16} className="text-primary shrink-0" />
                       </div>
                       <p className="text-sm font-medium text-primary">{doc.speciality}</p>
-                      <p className="text-xs text-text-secondary mt-0.5">{doc.qualifications}</p>
+                      <div className="flex items-center gap-2 mt-0.5">
+                        <p className="text-xs text-text-secondary">{doc.qualifications}</p>
+                        {doc.avg_rating ? (
+                          <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded-md">
+                            <Star size={11} className="fill-amber-500 text-amber-500" /> {doc.avg_rating} ({doc.rating_count})
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-text-secondary bg-gray-100 px-1.5 py-0.5 rounded-md">
+                            <Star size={10} className="text-gray-400" /> New
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
 

@@ -1,9 +1,10 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import { Button } from '@/components/ui/Button';
-import { CreditCard, Plus, Trash2, AlertCircle, CheckCircle2, Eye } from 'lucide-react';
+import { CreditCard, Plus, Trash2, AlertCircle, CheckCircle2, Eye, ArrowLeft } from 'lucide-react';
 
 const PLATFORM_COMMISSION_RATE = 0.20; // 20% default Medlud commission (admin-controlled)
 
@@ -94,7 +95,10 @@ export default function DoctorRateCardPage() {
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-6">
       <div>
-        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary bg-primary/10 px-2.5 py-1 rounded-full mb-2">
+        <Link href="/dashboard/doctor/my-practice" className="inline-flex items-center gap-1.5 text-xs font-medium text-text-secondary hover:text-primary mb-2">
+          <ArrowLeft size={14} /> Back to My Practice
+        </Link>
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary bg-primary/10 px-2.5 py-1 rounded-full mb-2 ml-2">
           <CreditCard size={14} /> MY RATE CARD
         </span>
         <h1 className="text-2xl sm:text-3xl font-bold text-text-primary">Consultation Rate Card Builder</h1>

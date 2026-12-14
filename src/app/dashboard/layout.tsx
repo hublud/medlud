@@ -50,7 +50,7 @@ export default function DashboardLayout({
                     console.log('[DashboardLayout] Partner detected on /dashboard, redirecting to partner dashboard');
                     router.push('/dashboard/partner');
                 }
-            } else if (profile && profile.onboarding_completed !== true && !isStaffOrAdmin) {
+            } else if (profile && profile.onboarding_completed === false && profile.role === 'patient' && !isStaffOrAdmin) {
                 // Only redirect to onboarding if NOT staff/admin AND onboarding not completed
                 let currentStep = profile.onboarding_step || 'health-profile';
                 // Rescue users stuck on basic-info or emergency-contact from stale state

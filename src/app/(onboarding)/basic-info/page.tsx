@@ -90,7 +90,7 @@ export default function BasicInfoPage() {
     return (
         <div className="space-y-6 animate-in fade-in slide-in-from-right-8 duration-500">
             <button 
-                onClick={() => router.push('/account-type')}
+                onClick={() => router.push('/join')}
                 className="flex items-center text-sm font-medium text-text-secondary hover:text-primary transition-colors group mb-2"
             >
                 <ArrowLeft size={16} className="mr-2 group-hover:-translate-x-1 transition-transform" />

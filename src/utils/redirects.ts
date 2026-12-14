@@ -12,7 +12,15 @@ export function getRedirectPath(profile: any): string {
         return '/saas/dashboard';
     }
 
-    if (['doctor', 'nurse', 'nurse-assistant', 'mental-health'].includes(role)) {
+    if (role === 'doctor') {
+        return '/dashboard/doctor';
+    }
+
+    if (role === 'nurse') {
+        return '/dashboard/nurse';
+    }
+
+    if (['nurse-assistant', 'mental-health'].includes(role)) {
         return '/dashboard/staff';
     }
 
@@ -20,8 +28,8 @@ export function getRedirectPath(profile: any): string {
         return '/dashboard/partner';
     }
 
-    // If onboarding is not completed, redirect to the correct step
-    if (profile.onboarding_completed !== true) {
+    // If onboarding is explicitly incomplete, redirect to the correct step
+    if (profile.onboarding_completed === false) {
         let currentStep = profile.onboarding_step || 'health-profile';
         if (currentStep === 'basic-info') currentStep = 'health-profile';
         
@@ -35,5 +43,5 @@ export function getRedirectPath(profile: any): string {
         return stepPaths[currentStep] || '/health-profile';
     }
 
-    return '/dashboard';
+    return '/dashboard/patient';
 }

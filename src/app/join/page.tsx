@@ -33,6 +33,16 @@ export default function JoinMedludPage() {
     setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
   };
 
+  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setForm((prev) => ({ ...prev, profile_photo_url: reader.result as string }));
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleSubmit = async (e: React.FormEvent, asDraft = false) => {
     e.preventDefault();
     if (selectedRole === 'select') return;
@@ -108,7 +118,7 @@ export default function JoinMedludPage() {
                   Create your permanent Medlud Patient ID, discover verified doctors and nurses, book consultations, and access your longitudinal medical record.
                 </p>
               </div>
-              <Link href="/welcome">
+              <Link href="/basic-info?role=patient">
                 <Button variant="primary" className="w-full flex items-center justify-center gap-2">
                   Create Patient Account <ArrowRight size={16} />
                 </Button>
@@ -158,8 +168,8 @@ export default function JoinMedludPage() {
                   All credentials are verified by Medlud administrators before your digital practice goes live.
                 </p>
               </div>
-              <Button variant="outline" size="sm" onClick={() => setSelectedRole('select')}>
-                Change Role
+              <Button variant="outline" size="sm" className="whitespace-nowrap shrink-0" onClick={() => setSelectedRole('select')}>
+                ← Back
               </Button>
             </div>
 
@@ -170,6 +180,27 @@ export default function JoinMedludPage() {
             )}
 
             <form onSubmit={(e) => handleSubmit(e, false)} className="space-y-5">
+              <div className="flex items-center gap-4 p-4 rounded-xl bg-gray-50 border border-border">
+                <div className="w-16 h-16 rounded-2xl bg-primary/10 text-primary flex items-center justify-center overflow-hidden shrink-0 border border-border">
+                  {form.profile_photo_url ? (
+                    <img src={form.profile_photo_url} alt="Headshot preview" className="w-full h-full object-cover" />
+                  ) : (
+                    <span className="text-xs font-medium text-text-secondary text-center px-1">Photo</span>
+                  )}
+                </div>
+                <div className="flex-1">
+                  <label className="block text-sm font-medium text-text-primary mb-1">
+                    Professional Headshot / Profile Photograph
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handlePhotoUpload}
+                    className="block w-full text-xs text-text-secondary file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-primary/10 file:text-primary hover:file:bg-primary/20 cursor-pointer"
+                  />
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-text-primary mb-1">Full Name *</label>

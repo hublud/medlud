@@ -105,7 +105,7 @@ export const FacilityReferralFlow: React.FC<FacilityReferralFlowProps> = ({
     const [clinicalNotes, setClinicalNotes] = useState('');
 
     // External facility fallback
-    const [useExternal, setUseExternal] = useState(false);
+    const [useExternal, setUseExternal] = useState(true);
     const [externalName, setExternalName] = useState('');
     const [externalAddress, setExternalAddress] = useState('');
     const [patientCanVisitIndependently, setPatientCanVisitIndependently] = useState(true);
@@ -374,57 +374,13 @@ export const FacilityReferralFlow: React.FC<FacilityReferralFlowProps> = ({
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-sm font-bold text-slate-800 outline-none focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all cursor-pointer"
                 >
                     <option value="lab">🔬 Lab Request</option>
-                    <option value="hospital">🏥 Hospital Request</option>
-                    <option value="pharmacy">💊 Pharmacy Request</option>
-                    <option value="imaging">📸 Imaging Request</option>
+                    <option value="xray">🩻 X-Ray Request</option>
+                    <option value="ultrasound">🩺 Ultrasound / Scan</option>
+                    <option value="imaging">📸 CT / MRI Imaging</option>
+                    <option value="ecg">❤️ ECG / Cardiac Test</option>
+                    <option value="pharmacy">💊 Pharmacy / Prescription</option>
+                    <option value="hospital">🏥 Specialist / Hospital Referral</option>
                 </select>
-            </div>
-
-            {/* Patient location display */}
-            {patient && (
-                <div className="bg-slate-50/50 rounded-2xl p-4 border border-slate-100 flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-2">
-                        <MapPin className="text-primary animate-pulse" size={16} />
-                        <div>
-                            <p className="text-slate-400 font-bold uppercase">Patient Location</p>
-                            <p className="font-semibold text-slate-800 mt-0.5">
-                                {patient.city || 'Unknown City'}, {patient.state || 'Unknown State'}
-                            </p>
-                        </div>
-                    </div>
-                    {patient.latitude && (
-                        <span className="text-[10px] text-slate-400 font-bold bg-white px-2.5 py-1 rounded-lg border flex items-center gap-1">
-                            <Compass size={12} /> GPS Active
-                        </span>
-                    )}
-                </div>
-            )}
-
-            {/* Facility Selector Toggles */}
-            <div className="flex gap-2">
-                <button
-                    type="button"
-                    onClick={() => setUseExternal(false)}
-                    disabled={facilities.length === 0}
-                    className={`flex-1 py-2 text-xs font-bold rounded-xl border transition-all ${
-                        !useExternal
-                            ? 'bg-emerald-600 text-white border-emerald-600'
-                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 disabled:opacity-50'
-                    }`}
-                >
-                    Select Partnered Facility ({facilities.length})
-                </button>
-                <button
-                    type="button"
-                    onClick={() => setUseExternal(true)}
-                    className={`flex-1 py-2 text-xs font-bold rounded-xl border transition-all ${
-                        useExternal
-                            ? 'bg-rose-600 text-white border-rose-600 shadow-md'
-                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                    }`}
-                >
-                    Accredited External Center
-                </button>
             </div>
 
             {loading ? (
@@ -432,7 +388,7 @@ export const FacilityReferralFlow: React.FC<FacilityReferralFlowProps> = ({
                     <Loader2 className="animate-spin text-primary" size={24} />
                     <span className="text-slate-400 text-sm ml-2 font-medium">Querying facilities...</span>
                 </div>
-            ) : !useExternal ? (
+            ) : false ? (
                 /* PARTNERED FACILITIES LIST */
                 <div className="space-y-4">
                     {/* Search */}
@@ -530,26 +486,7 @@ export const FacilityReferralFlow: React.FC<FacilityReferralFlowProps> = ({
                     </div>
                 </div>
             ) : (
-                /* EXTERNAL FACILITY FALLBACK FORM */
-                <div className="space-y-4 p-4 bg-slate-50 rounded-2xl border border-slate-150">
-                    <div className="flex items-start gap-2 mb-2 text-xs text-slate-500">
-                        <AlertTriangle className="text-amber-600 shrink-0 mt-0.5" size={14} />
-                        <div>
-                            <p className="font-bold text-slate-800">No Nearby Partnered Facility Found</p>
-                            <p className="leading-normal">Please authorize the patient to use an accredited external clinic or hospital. This recommendation will be logged legally.</p>
-                        </div>
-                    </div>
-
-                    <label className="flex items-center gap-2 cursor-pointer bg-white p-3 rounded-xl border border-slate-200 mb-2">
-                        <input
-                            type="checkbox"
-                            className="w-4 h-4 rounded text-primary focus:ring-primary/20 border-slate-300"
-                            checked={patientCanVisitIndependently}
-                            onChange={e => setPatientCanVisitIndependently(e.target.checked)}
-                        />
-                        <span className="text-xs font-bold text-slate-800">Patient can visit any accredited center independently</span>
-                    </label>
-
+                <div className="space-y-4">
                     {!patientCanVisitIndependently && (
                         <div className="space-y-3 animate-in fade-in duration-200">
                             <div className="space-y-1">

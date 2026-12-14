@@ -497,51 +497,6 @@ export default function CaseReviewPage() {
                                 <FileText size={16} className="mr-1.5" /> View EMR Profile
                             </Button>
                         </Link>
-                        <Link href="/dashboard">
-                            <Button variant="ghost" size="sm" className="text-gray-500 hover:text-primary transition-all">
-                                <ArrowLeft size={16} className="mr-1.5" /> Patient View
-                            </Button>
-                        </Link>
-                        {appointment.status === 'PENDING' && !appointment.doctor_id && !isAdmin ? (
-                            <Button onClick={handleClaimCase} className="bg-emerald-600 hover:bg-emerald-700 text-white">
-                                <CheckCircle size={16} className="mr-2" /> Claim Case
-                            </Button>
-                        ) : (
-                            <>
-                                {(appointment.doctor_id === dummyUserRef.current || isAdmin) && (
-                                    <>
-                                        <Button
-                                            variant="outline"
-                                            className="text-indigo-600 border-indigo-100 bg-indigo-50/50 hover:bg-indigo-50 font-bold transition-all"
-                                            onClick={() => setIsEscalateModalOpen(true)}
-                                        >
-                                            <Sparkles size={16} className="mr-1.5 text-indigo-500 animate-pulse" /> Escalate Case
-                                        </Button>
-                                        <Button
-                                            variant="outline"
-                                            className="bg-white"
-                                            onClick={() => setIsTransferModalOpen(true)}
-                                        >
-                                            <Clock size={16} className="mr-2" /> Transfer
-                                        </Button>
-                                        <Button variant="outline" className="bg-white">
-                                            <Save size={16} className="mr-2" /> Save Draft
-                                        </Button>
-                                        <Button
-                                            onClick={handleCompleteCase}
-                                            disabled={saving}
-                                            className="bg-emerald-600 hover:bg-emerald-700 text-white min-w-[140px]"
-                                        >
-                                            {saving ? (
-                                                <><Loader2 className="mr-2 animate-spin" size={16} /> Saving...</>
-                                            ) : (
-                                                <><CheckCircle size={16} className="mr-2" /> Complete Case</>
-                                            )}
-                                        </Button>
-                                    </>
-                                )}
-                            </>
-                        )}
                     </div>
                 </div>
 
@@ -600,8 +555,35 @@ export default function CaseReviewPage() {
                             </div>
                         </div>
 
-                        {/* Consultation Chat */}
-                        <DoctorChat messages={chatMessages} onSendMessage={handleSendMessage} />
+                        {/* Consultation Chat (Chat only) or Call Session & Transcript (Video/Audio) */}
+                        {['video', 'audio', 'call'].includes((appointment.type || '').toLowerCase()) ? (
+                            <div className="bg-white p-6 rounded-xl border border-gray-100 shadow-sm space-y-4">
+                                <div className="flex items-center justify-between">
+                                    <h3 className="text-base font-bold text-gray-900">
+                                        {(appointment.type || '').toLowerCase() === 'video' ? 'Video' : 'Audio'} Consultation Session &amp; Transcript
+                                    </h3>
+                                    <Link href={`/dashboard/telemedicine/session/${appointment.id}`}>
+                                        <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white">
+                                            Join {(appointment.type || '').toLowerCase() === 'video' ? 'Video' : 'Audio'} Call
+                                        </Button>
+                                    </Link>
+                                </div>
+                                <div className="p-4 rounded-xl bg-gray-50 border border-gray-100 text-sm space-y-1">
+                                    <div className="text-xs font-bold text-gray-500 uppercase">Patient&apos;s Booking Reason</div>
+                                    <p className="text-gray-800">{appointment.symptoms || appointment.description || 'No initial reason provided.'}</p>
+                                </div>
+                                <div className="p-4 rounded-xl bg-gray-50 border border-gray-100 text-sm space-y-1">
+                                    <div className="text-xs font-bold text-gray-500 uppercase">Call Transcript</div>
+                                    <p className="text-gray-500 text-xs">
+                                        {chatMessages.length > 0
+                                            ? chatMessages.map((m) => `${m.role}: ${m.content}`).join('\n')
+                                            : 'Call transcript will appear here once the live audio/video session is recorded and transcribed.'}
+                                    </p>
+                                </div>
+                            </div>
+                        ) : (
+                            <DoctorChat messages={chatMessages} onSendMessage={handleSendMessage} />
+                        )}
                     </div>
 
                     {/* Right Column: AI Analysis & Tools */}

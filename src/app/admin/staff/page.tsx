@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import {
     Search,
@@ -425,7 +426,13 @@ export default function AdminStaffPage() {
                                             )}
                                         </td>
                                         <td className="px-6 py-4 text-right">
-                                            <Button
+                                            <div className="flex items-center justify-end gap-2">
+                                                <Link href={`/admin/staff/${s.id}`}>
+                                                    <Button variant="outline" size="sm" title="View Audit Trail">
+                                                        View Logs
+                                                    </Button>
+                                                </Link>
+                                                <Button
                                                 variant={s.is_staff_verified ? "outline" : "primary"}
                                                 size="sm"
                                                 onClick={() => toggleVerification(s)}
@@ -441,7 +448,8 @@ export default function AdminStaffPage() {
                                                         <CheckCircle2 size={16} /> Activate
                                                     </span>
                                                 )}
-                                            </Button>
+                                                </Button>
+                                            </div>
                                         </td>
                                     </tr>
                                 ))

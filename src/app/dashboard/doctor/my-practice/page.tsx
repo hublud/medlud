@@ -26,12 +26,14 @@ const CHECKLIST_ITEMS = [
   { key: 'services_configured', label: 'Configure consultation services' },
   { key: 'rate_card_created', label: 'Create rate card' },
   { key: 'availability_set', label: 'Set availability' },
+  { key: 'settlement_account', label: 'Add settlement bank account' },
   { key: 'page_reviewed', label: 'Review public practice page' },
   { key: 'published', label: 'Publish practice' },
 ];
 
 export default function DoctorMyPracticePage() {
   const [practice, setPractice] = useState<any>(null);
+  const [services, setServices] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -45,6 +47,10 @@ export default function DoctorMyPracticePage() {
     practice_location: '',
     languages_spoken: 'English',
     clinical_interests: '',
+    profile_photo_url: '',
+    bank_name: '',
+    account_number: '',
+    account_name: '',
   });
 
   useEffect(() => {
@@ -58,6 +64,7 @@ export default function DoctorMyPracticePage() {
       const data = await res.json();
       if (data.practice) {
         setPractice(data.practice);
+        setServices(data.services || []);
         setForm({
           professional_title: data.practice.professional_title || 'Dr.',
           speciality: data.practice.speciality || '',
@@ -67,12 +74,26 @@ export default function DoctorMyPracticePage() {
           practice_location: data.practice.practice_location || '',
           languages_spoken: (data.practice.languages_spoken || ['English']).join(', '),
           clinical_interests: (data.practice.clinical_interests || []).join(', '),
+          profile_photo_url: data.practice.profile_photo_url || '',
+          bank_name: data.practice.checklist_progress?.settlement_account?.bank_name || '',
+          account_number: data.practice.checklist_progress?.settlement_account?.account_number || '',
+          account_name: data.practice.checklist_progress?.settlement_account?.account_name || '',
         });
       }
       setLoading(false);
     };
     load();
   }, []);
+
+  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setForm((prev) => ({ ...prev, profile_photo_url: reader.result as string }));
+    };
+    reader.readAsDataURL(file);
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -93,9 +114,16 @@ export default function DoctorMyPracticePage() {
           practice_location: form.practice_location,
           languages_spoken: form.languages_spoken.split(',').map((s) => s.trim()).filter(Boolean),
           clinical_interests: form.clinical_interests.split(',').map((s) => s.trim()).filter(Boolean),
+          profile_photo_url: form.profile_photo_url || null,
           checklist_progress: {
             ...(practice.checklist_progress || {}),
             profile_completed: true,
+            photo_uploaded: Boolean(form.profile_photo_url),
+            settlement_account: {
+              bank_name: form.bank_name,
+              account_number: form.account_number,
+              account_name: form.account_name,
+            },
           },
         }),
       });
@@ -137,7 +165,22 @@ export default function DoctorMyPracticePage() {
     return <div className="p-8 text-text-secondary">Loading your digital practice...</div>;
   }
 
-  const checklist = practice?.checklist_progress || {};
+  const rawChecklist = practice?.checklist_progress || {};
+  const checklist: Record<string, boolean> = {
+    profile_completed: Boolean(practice?.speciality && practice?.qualifications && practice?.biography) || Boolean(rawChecklist.profile_completed),
+    photo_uploaded: Boolean(practice?.profile_photo_url) || Boolean(rawChecklist.photo_uploaded),
+    credentials_confirmed: Boolean(practice?.is_verified) || Boolean(rawChecklist.credentials_confirmed),
+    services_configured: services.length > 0 || Boolean(rawChecklist.services_configured),
+    rate_card_created: services.some((s: any) => s.is_published) || Boolean(rawChecklist.rate_card_created),
+    availability_set: Boolean(rawChecklist.availability_set),
+    settlement_account: Boolean(
+      rawChecklist.settlement_account?.bank_name &&
+      rawChecklist.settlement_account?.account_number &&
+      rawChecklist.settlement_account?.account_name
+    ),
+    page_reviewed: Boolean(rawChecklist.page_reviewed),
+    published: Boolean(practice?.is_published),
+  };
   const completedCount = CHECKLIST_ITEMS.filter((i) => checklist[i.key]).length;
   const progressPct = Math.round((completedCount / CHECKLIST_ITEMS.length) * 100);
 
@@ -221,30 +264,71 @@ export default function DoctorMyPracticePage() {
           <div className="w-full h-2 bg-gray-100 rounded-full overflow-hidden mb-5">
             <div className="h-full bg-primary transition-all" style={{ width: `${progressPct}%` }} />
           </div>
-          <div className="space-y-3">
+          <div className="space-y-2">
             {CHECKLIST_ITEMS.map((item) => {
               const done = Boolean(checklist[item.key]);
+              const hrefMap: Record<string, string> = {
+                profile_completed: '#profile-form',
+                photo_uploaded: '#profile-form',
+                credentials_confirmed: '#profile-form',
+                services_configured: '/dashboard/doctor/rate-card',
+                rate_card_created: '/dashboard/doctor/rate-card',
+                availability_set: '/dashboard/doctor/availability',
+                settlement_account: '#profile-form',
+                page_reviewed: '/dashboard/doctor/review',
+              };
+              if (item.key === 'published') {
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={togglePublish}
+                    disabled={saving || !practice?.is_verified}
+                    className="w-full flex items-center gap-2.5 text-sm p-1.5 rounded-lg hover:bg-gray-50 transition-colors text-left"
+                  >
+                    {done ? <CheckCircle2 size={18} className="text-primary shrink-0" /> : <Circle size={18} className="text-gray-300 shrink-0" />}
+                    <span className={done ? 'text-text-primary font-medium' : 'text-text-secondary hover:text-primary'}>{item.label}</span>
+                  </button>
+                );
+              }
               return (
-                <div key={item.key} className="flex items-center gap-2.5 text-sm">
-                  {done ? (
-                    <CheckCircle2 size={18} className="text-primary shrink-0" />
-                  ) : (
-                    <Circle size={18} className="text-gray-300 shrink-0" />
-                  )}
-                  <span className={done ? 'text-text-primary font-medium' : 'text-text-secondary'}>
-                    {item.label}
-                  </span>
-                </div>
+                <Link
+                  key={item.key}
+                  href={hrefMap[item.key] || '#profile-form'}
+                  className="flex items-center gap-2.5 text-sm p-1.5 rounded-lg hover:bg-gray-50 transition-colors"
+                >
+                  {done ? <CheckCircle2 size={18} className="text-primary shrink-0" /> : <Circle size={18} className="text-gray-300 shrink-0" />}
+                  <span className={done ? 'text-text-primary font-medium' : 'text-text-secondary hover:text-primary'}>{item.label}</span>
+                </Link>
               );
             })}
           </div>
         </div>
 
         {/* Professional Profile Form */}
-        <form onSubmit={handleSave} className="lg:col-span-2 bg-white rounded-2xl border border-border p-6 shadow-sm space-y-4">
+        <form id="profile-form" onSubmit={handleSave} className="lg:col-span-2 bg-white rounded-2xl border border-border p-6 shadow-sm space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-bold text-text-primary">Professional Profile</h2>
             {message && <span className="text-xs font-medium text-primary">{message}</span>}
+          </div>
+
+          <div className="flex items-center gap-4 p-3.5 rounded-xl bg-gray-50 border border-border">
+            <div className="w-14 h-14 rounded-2xl bg-primary/10 text-primary flex items-center justify-center overflow-hidden shrink-0 border border-border">
+              {form.profile_photo_url ? (
+                <img src={form.profile_photo_url} alt="Profile" className="w-full h-full object-cover" />
+              ) : (
+                <span className="text-xs font-medium text-text-secondary">Photo</span>
+              )}
+            </div>
+            <div className="flex-1">
+              <label className="block text-xs font-medium text-text-secondary mb-1">Profile Photograph</label>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={handlePhotoUpload}
+                className="block w-full text-xs text-text-secondary file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-primary/10 file:text-primary hover:file:bg-primary/20 cursor-pointer"
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -318,6 +402,39 @@ export default function DoctorMyPracticePage() {
               onChange={(e) => setForm({ ...form, biography: e.target.value })}
               className="w-full px-3 py-2 rounded-xl border border-border text-sm"
             />
+          </div>
+
+          <div className="pt-4 border-t border-border space-y-3">
+            <h3 className="text-sm font-bold text-text-primary">Settlement Bank Account (For Payouts)</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-text-secondary mb-1">Bank Name</label>
+                <input
+                  value={form.bank_name}
+                  onChange={(e) => setForm({ ...form, bank_name: e.target.value })}
+                  placeholder="e.g. GTBank / Access Bank"
+                  className="w-full px-3 py-2 rounded-xl border border-border text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-text-secondary mb-1">Account Number</label>
+                <input
+                  value={form.account_number}
+                  onChange={(e) => setForm({ ...form, account_number: e.target.value })}
+                  placeholder="0123456789"
+                  className="w-full px-3 py-2 rounded-xl border border-border text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-text-secondary mb-1">Account Name</label>
+                <input
+                  value={form.account_name}
+                  onChange={(e) => setForm({ ...form, account_name: e.target.value })}
+                  placeholder="Dr. Joshua Nwamife"
+                  className="w-full px-3 py-2 rounded-xl border border-border text-sm"
+                />
+              </div>
+            </div>
           </div>
 
           <Button type="submit" variant="primary" disabled={saving || !practice} className="flex items-center gap-2">

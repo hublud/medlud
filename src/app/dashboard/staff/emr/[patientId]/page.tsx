@@ -593,40 +593,6 @@ export default function DoctorEMRViewPage() {
                         </div>
                     </div>
 
-                    {['doctor', 'partner'].includes(userRole) && (
-                        <div className="flex items-center gap-2 flex-wrap">
-                            <button
-                                onClick={() => setIsDiagnosisModalOpen(true)}
-                                className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] px-3.5 py-2.5 rounded-xl flex items-center gap-1 transition-all cursor-pointer shadow-md shadow-emerald-600/10"
-                            >
-                                <Plus size={14} /> Add Diagnosis
-                            </button>
-                            <button
-                                onClick={() => setIsLabModalOpen(true)}
-                                className="bg-sky-600 hover:bg-sky-700 text-white font-bold text-[11px] px-3.5 py-2.5 rounded-xl flex items-center gap-1 transition-all cursor-pointer shadow-md shadow-sky-600/10"
-                            >
-                                <Microscope size={14} /> Request Lab Test
-                            </button>
-                            <button
-                                onClick={() => setIsPrescriptionModalOpen(true)}
-                                className="bg-purple-600 hover:bg-purple-700 text-white font-bold text-[11px] px-3.5 py-2.5 rounded-xl flex items-center gap-1 transition-all cursor-pointer shadow-md shadow-purple-600/10"
-                            >
-                                <Pill size={14} /> Add Prescription / Injection
-                            </button>
-                            <button
-                                onClick={() => setIsScanModalOpen(true)}
-                                className="bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] px-3.5 py-2.5 rounded-xl flex items-center gap-1 transition-all cursor-pointer shadow-md shadow-amber-600/10"
-                            >
-                                <Layers size={14} /> Request Scan
-                            </button>
-                            <button
-                                onClick={() => setIsEscalateModalOpen(true)}
-                                className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[11px] px-3.5 py-2.5 rounded-xl flex items-center gap-1 transition-all cursor-pointer shadow-md shadow-indigo-600/10"
-                            >
-                                <Sparkles size={14} className="animate-pulse text-indigo-200" /> Escalate to Telemedicine
-                            </button>
-                        </div>
-                    )}
                 </div>
 
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
