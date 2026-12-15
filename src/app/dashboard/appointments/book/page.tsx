@@ -70,6 +70,29 @@ function BookConsultationContent() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Booking failed');
+
+      // Initialize Flutterwave payment
+      const payRes = await fetch('/api/payments/initialize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: user.email,
+          amount: Number(service.price_ngn),
+          purpose: 'consultation',
+          metadata: {
+            appointment_id: data.appointment.id,
+            provider_id: practice.provider_id,
+            service_id: service.id,
+          },
+        }),
+      });
+      const payData = await payRes.json();
+      const checkoutUrl = payData?.link || payData?.data?.link;
+      if (payRes.ok && checkoutUrl) {
+        window.location.href = checkoutUrl;
+        return;
+      }
+
       router.push(`/dashboard/appointments/${data.appointment.id}`);
     } catch (err: any) {
       setError(err.message);
