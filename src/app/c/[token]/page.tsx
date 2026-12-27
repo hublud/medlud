@@ -1,7 +1,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { supabaseAdmin } from '@/lib/supabase';
+import { supabase } from '@/lib/supabase';
 import { PublicNavbar } from '@/components/layout/PublicNavbar';
 import { Button } from '@/components/ui/Button';
 import { ShieldCheck, Clock, Video, Phone, MessageSquare, Calendar } from 'lucide-react';
@@ -9,7 +9,7 @@ import { ShieldCheck, Clock, Video, Phone, MessageSquare, Calendar } from 'lucid
 export default async function PatientConsultationLinkPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
 
-  const { data: link } = await (supabaseAdmin as any)
+  const { data: link } = await (supabase as any)
     .from('consultation_links')
     .select('*')
     .eq('token', token)
@@ -19,7 +19,7 @@ export default async function PatientConsultationLinkPage({ params }: { params: 
     notFound();
   }
 
-  const { data: practice } = await (supabaseAdmin as any)
+  const { data: practice } = await (supabase as any)
     .from('provider_practices')
     .select('full_name, profile_photo_url, speciality, qualifications, is_verified, slug')
     .eq('provider_id', link.provider_id)

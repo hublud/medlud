@@ -1,7 +1,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { supabaseAdmin } from '@/lib/supabase';
+import { supabase } from '@/lib/supabase';
 import { PublicNavbar } from '@/components/layout/PublicNavbar';
 import { Button } from '@/components/ui/Button';
 import { ShieldCheck, MapPin, Clock, Video, Phone, MessageSquare, Calendar, ArrowLeft } from 'lucide-react';
@@ -9,7 +9,7 @@ import { ShieldCheck, MapPin, Clock, Video, Phone, MessageSquare, Calendar, Arro
 export default async function PublicPracticePage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
 
-  const { data: practice } = await (supabaseAdmin as any)
+  const { data: practice } = await (supabase as any)
     .from('provider_practices')
     .select('*')
     .eq('slug', slug)
@@ -21,7 +21,7 @@ export default async function PublicPracticePage({ params }: { params: Promise<{
     notFound();
   }
 
-  const { data: services } = await (supabaseAdmin as any)
+  const { data: services } = await (supabase as any)
     .from('provider_services')
     .select('*')
     .eq('provider_id', practice.provider_id)
