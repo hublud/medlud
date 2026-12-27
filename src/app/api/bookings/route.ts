@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabaseAdmin } from '@/lib/supabase';
+import { supabase } from '@/lib/supabase';
 
 const DEFAULT_COMMISSION_RATE = 0.20;
 
@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Verify provider practice is verified and published
-    const { data: practice, error: pracErr } = await (supabaseAdmin as any)
+    const { data: practice, error: pracErr } = await (supabase as any)
       .from('provider_practices')
       .select('provider_id, full_name, is_verified, is_published, custom_commission_rate')
       .eq('provider_id', provider_id)
@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Retrieve published service price snapshot
-    const { data: service, error: svcErr } = await (supabaseAdmin as any)
+    const { data: service, error: svcErr } = await (supabase as any)
       .from('provider_services')
       .select('*')
       .eq('id', service_id)
@@ -59,7 +59,7 @@ export async function POST(req: NextRequest) {
     const bookingSource = link_token ? 'provider_link' : 'marketplace';
 
     if (link_token) {
-      const { data: link } = await (supabaseAdmin as any)
+      const { data: link } = await (supabase as any)
         .from('consultation_links')
         .select('id')
         .eq('token', link_token)
@@ -67,7 +67,7 @@ export async function POST(req: NextRequest) {
       if (link) consultationLinkId = link.id;
     }
 
-    const { data: appointment, error: aptErr } = await (supabaseAdmin as any)
+    const { data: appointment, error: aptErr } = await (supabase as any)
       .from('appointments')
       .insert({
         user_id,
@@ -93,7 +93,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (consultationLinkId) {
-      await (supabaseAdmin as any)
+      await (supabase as any)
         .from('consultation_links')
         .update({ status: 'booked', payment_status: 'paid', appointment_id: appointment.id })
         .eq('id', consultationLinkId);
