@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { PublicNavbar } from '@/components/layout/PublicNavbar';
 import { Button } from '@/components/ui/Button';
-import { ShieldCheck, MapPin, Clock, Video, Phone, MessageSquare, Calendar, ArrowLeft } from 'lucide-react';
+import { ShieldCheck, MapPin, Clock, Video, Phone, MessageSquare, Calendar, ArrowLeft, Star } from 'lucide-react';
 
 export default async function PublicPracticePage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -21,14 +21,26 @@ export default async function PublicPracticePage({ params }: { params: Promise<{
     notFound();
   }
 
-  const { data: services } = await (supabase as any)
-    .from('provider_services')
-    .select('*')
-    .eq('provider_id', practice.provider_id)
-    .eq('is_published', true)
-    .eq('is_enabled', true)
-    .eq('is_admin_approved', true)
-    .order('price_ngn', { ascending: true });
+  const [{ data: services }, { data: ratings }] = await Promise.all([
+    (supabase as any)
+      .from('provider_services')
+      .select('*')
+      .eq('provider_id', practice.provider_id)
+      .eq('is_published', true)
+      .eq('is_enabled', true)
+      .eq('is_admin_approved', true)
+      .order('price_ngn', { ascending: true }),
+    (supabase as any)
+      .from('staff_ratings')
+      .select('rating')
+      .eq('staff_id', practice.provider_id),
+  ]);
+
+  const ratingCount = ratings?.length || 0;
+  const avgRating =
+    ratingCount > 0
+      ? Math.round((ratings.reduce((s: number, r: any) => s + Number(r.rating), 0) / ratingCount) * 10) / 10
+      : null;
 
   return (
     <div className="min-h-screen bg-background">
@@ -54,6 +66,15 @@ export default async function PublicPracticePage({ params }: { params: Promise<{
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-primary/10 text-primary">
                   <ShieldCheck size={14} /> Verified {practice.provider_type === 'doctor' ? 'Doctor' : 'Nurse'}
                 </span>
+                {avgRating ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                    <Star size={12} className="fill-amber-500 text-amber-500" /> {avgRating} ({ratingCount} {ratingCount === 1 ? 'review' : 'reviews'})
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-text-secondary">
+                    <Star size={12} className="text-gray-400" /> New Provider
+                  </span>
+                )}
               </div>
               <p className="text-base font-medium text-primary mt-1">{practice.speciality}</p>
               <p className="text-sm text-text-secondary mt-1">
