@@ -30,7 +30,7 @@ export default function FAQsPage() {
       <div className="py-20 bg-gray-50/50">
         <div className="max-w-4xl mx-auto px-4 text-center">
             <p className="text-sm text-text-secondary font-medium">
-                © 2026 Medlud. Building a future where healthcare works for everyone.
+                © 2027 Medlud. Building a future where healthcare works for everyone.
             </p>
         </div>
       </div>

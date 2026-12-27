@@ -26,7 +26,7 @@ export default function FindDoctorPage() {
       if (consultationType) params.set('consultationType', consultationType);
       if (maxPrice) params.set('maxPrice', maxPrice);
 
-      const res = await fetch(`/api/marketplace/providers?${params.toString()}`);
+      const res = await fetch(`/api/marketplace/providers?${params.toString()}`, { cache: 'no-store' });
       const data = await res.json();
       setProviders(data.providers || []);
     } catch (err) {
@@ -131,7 +131,7 @@ export default function FindDoctorPage() {
             <p className="text-sm text-text-secondary mb-4">
               Try adjusting your filters or check back soon as more doctors publish their digital practices.
             </p>
-            <Button variant="outline" onClick={() => { setQ(''); setSpeciality(''); setLocation(''); setConsultationType(''); setMaxPrice(''); fetchDoctors(); }}>
+            <Button variant="outline" onClick={() => { setProviderType('all'); setQ(''); setSpeciality(''); setLocation(''); setConsultationType(''); setMaxPrice(''); fetch('/api/marketplace/providers?type=all', { cache: 'no-store' }).then(r => r.json()).then(d => setProviders(d.providers || [])); }}>
               Reset Filters
             </Button>
           </div>
