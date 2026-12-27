@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 
 const DEFAULT_COMMISSION_RATE = 0.20;
@@ -67,7 +68,16 @@ export async function POST(req: NextRequest) {
       if (link) consultationLinkId = link.id;
     }
 
-    const { data: appointment, error: aptErr } = await (supabase as any)
+    const authHeader = req.headers.get('authorization');
+    const dbClient = authHeader
+      ? createClient(
+          process.env.NEXT_PUBLIC_SUPABASE_URL!,
+          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+          { global: { headers: { Authorization: authHeader } } }
+        )
+      : supabase;
+
+    const { data: appointment, error: aptErr } = await (dbClient as any)
       .from('appointments')
       .insert({
         user_id,
