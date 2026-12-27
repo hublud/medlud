@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabaseAdmin } from '@/lib/supabase';
+import { supabase } from '@/lib/supabase';
 
 export async function GET(req: NextRequest) {
   try {
@@ -11,7 +11,7 @@ export async function GET(req: NextRequest) {
     const consultationType = (searchParams.get('consultationType') || '').toLowerCase();
     const maxPrice = searchParams.get('maxPrice') ? Number(searchParams.get('maxPrice')) : null;
 
-    let query = (supabaseAdmin as any)
+    let query = (supabase as any)
       .from('provider_practices')
       .select('*')
       .eq('is_verified', true)
@@ -34,14 +34,14 @@ export async function GET(req: NextRequest) {
 
     if (providerIds.length > 0) {
       const [{ data: services }, { data: ratings }] = await Promise.all([
-        (supabaseAdmin as any)
+        (supabase as any)
           .from('provider_services')
           .select('*')
           .in('provider_id', providerIds)
           .eq('is_published', true)
           .eq('is_enabled', true)
           .eq('is_admin_approved', true),
-        (supabaseAdmin as any)
+        (supabase as any)
           .from('staff_ratings')
           .select('staff_id, rating')
           .in('staff_id', providerIds),
