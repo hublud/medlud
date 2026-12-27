@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabaseAdmin } from '@/lib/supabase';
+import { supabase, supabaseAdmin } from '@/lib/supabase';
 
 export async function GET(req: NextRequest) {
   try {
@@ -11,7 +11,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'providerId or slug is required' }, { status: 400 });
     }
 
-    let query = (supabaseAdmin as any).from('provider_practices').select('*');
+    let query = (supabase as any).from('provider_practices').select('*');
     if (providerId) query = query.eq('provider_id', providerId);
     if (slug) query = query.eq('slug', slug);
 
@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
 
     let services: any[] = [];
     if (practice) {
-      const { data: svc } = await (supabaseAdmin as any)
+      const { data: svc } = await (supabase as any)
         .from('provider_services')
         .select('*')
         .eq('provider_id', practice.provider_id)
