@@ -67,18 +67,57 @@ export default function AppointmentDetailsPage() {
         }
     }, [params.id]);
 
-    // Polling fallback
-    useEffect(() => {
-        if (!params.id) return;
-        
-        const interval = setInterval(() => {
-            fetchAppointmentDetails(params.id as string, true);
-        }, 30000); // Poll every 30 seconds
+    // Determine if consultation is expired
+const isConsultationExpired = () => {
+    if (!appointment) return false;
+    const status = (appointment.status || '').toLowerCase();
+    const type = (appointment.type || '').toLowerCase();
+    
+    // Check if status explicitly says expired
+    if (status === 'expired') return true;
+    
+    // Check if consultation type is video/audio/voice and status is not active/completed
+    // and the appointment date has passed
+    const appointmentDate = appointment.date ? new Date(appointment.date) : null;
+    const now = new Date();
+    
+    if (appointmentDate && type === 'video' && status !== 'completed' && status !== 'responded') {
+        return appointmentDate < now;
+    }
+    if (appointmentDate && type === 'audio' && status !== 'completed' && status !== 'responded') {
+        return appointmentDate < now;
+    }
+    if (appointmentDate && type === 'voice' && status !== 'completed' && status !== 'responded') {
+        return appointmentDate < now;
+    }
+    
+    return false;
+};
 
-        return () => clearInterval(interval);
-    }, [params.id]);
-
-    useEffect(() => {
+const getExpirationStatus = () => {
+    if (!appointment) return null;
+    const status = (appointment.status || '').toLowerCase();
+    const type = (appointment.type || '').toLowerCase();
+    
+    if (status === 'expired' || (isConsultationExpired() && type !== 'chat')) {
+        return (
+            <div className="bg-red-50 border border-red-200 rounded-xl p-4 mb-6 animate-shake">
+                <div className="flex items-start gap-3">
+                    <AlertCircle size={24} className="text-red-500 flex-shrink-0" />
+                    <div>
+                        <h3 className="font-bold text-red-800">Consultation Expired</h3>
+                        <p className="text-red-700 text-sm">
+                            This consultation session has expired. The scheduled time has passed 
+                            and the session is no longer active.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        );
+    }
+    
+    return null;
+};
         scrollToBottom();
     }, [messages]);
 
@@ -483,8 +522,23 @@ export default function AppointmentDetailsPage() {
 
                 {/* Header Navigation */}
                 <div className="flex items-center justify-between">
+                    {/* Determine role-based navigation target */}
+                    let backUrl = '/dashboard/appointments';
+                    if (appointment?.doctor_id) {
+                        // User is viewing a case assigned to a doctor/nurse/midwife
+                        const role = (appointment.doctor as any)?.role || '';
+                        if (role === 'doctor' || !role) {
+                            backUrl = '/dashboard/doctor';
+                        } else if (role === 'nurse' || role === 'nurse-assistant' || role === 'midwife') {
+                            backUrl = '/dashboard/nurse';
+                        }
+                    } else if (appointment?.user_id) {
+                        // Patient viewing their own case
+                        backUrl = '/dashboard/patient';
+                    }
+
                     <Link
-                        href="/dashboard/appointments"
+                        href={backUrl}
                         className="inline-flex items-center text-sm font-medium text-gray-500 hover:text-primary transition-colors group"
                     >
                         <ArrowLeft size={16} className="mr-1 group-hover:-translate-x-1 transition-transform" />
