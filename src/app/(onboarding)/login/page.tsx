@@ -104,26 +104,28 @@ function LoginForm() {
 
 
     return (
-        <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500 relative">
+        <div className="space-y-6">
             <Link
                 href="/"
-                className="absolute -top-4 -left-4 p-2 text-text-secondary hover:text-primary transition-colors flex items-center gap-1 text-sm font-medium"
+                className="inline-flex items-center gap-1 text-sm font-medium text-text-secondary hover:text-primary transition-colors group"
             >
-                <ChevronLeft size={16} />
+                <ChevronLeft size={16} className="group-hover:-translate-x-0.5 transition-transform" />
                 Back Home
             </Link>
 
-            <div className="text-center">
-                <div className="relative w-16 h-16 mx-auto mb-4">
-                    <Image
-                        src="/medlud-logo.png"
-                        alt="MedLud Logo"
-                        fill
-                        className="object-contain"
-                    />
+            <div className="text-center space-y-2">
+                <div className="w-16 h-16 mx-auto rounded-2xl bg-emerald-50 border border-primary/15 p-2.5 flex items-center justify-center shadow-sm">
+                    <div className="relative w-full h-full">
+                        <Image
+                            src="/medlud-logo.png"
+                            alt="MedLud Logo"
+                            fill
+                            className="object-contain"
+                        />
+                    </div>
                 </div>
-                <h1 className="text-2xl font-bold text-text-primary">Welcome Back</h1>
-                <p className="text-text-secondary mt-2">Sign in to your MedLud account</p>
+                <h1 className="text-2xl font-extrabold text-text-primary tracking-tight pt-1">Welcome Back</h1>
+                <p className="text-sm text-text-secondary">Sign in to your MedLud account</p>
             </div>
 
             {error && (

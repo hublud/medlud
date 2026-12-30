@@ -16,9 +16,15 @@ export default function DashboardLayout({
 
     useEffect(() => {
         if (!loading) {
-            const staffRoles = ['doctor', 'nurse', 'nurse-assistant', 'mental-health', 'admin'];
+            const staffRoles = ['doctor', 'nurse', 'midwife', 'nurse-assistant', 'mental-health', 'admin'];
             const userRole = profile?.role || 'patient';
             const isStaffOrAdmin = staffRoles.includes(userRole);
+            const sharedProviderDoctorPaths = [
+                '/dashboard/doctor/earnings',
+                '/dashboard/doctor/availability',
+                '/dashboard/doctor/rate-card',
+            ];
+            const isSharedProviderRoute = sharedProviderDoctorPaths.some((p) => pathname.startsWith(p));
 
             console.log('[DashboardLayout] Auth State:', {
                 hasUser: !!user,
@@ -45,22 +51,26 @@ export default function DashboardLayout({
             } else if ((pathname === '/dashboard' || pathname === '/dashboard/patient') && userRole !== 'patient') {
                 if (userRole === 'doctor') {
                     router.replace('/dashboard/doctor');
-                } else if (userRole === 'nurse') {
+                } else if (userRole === 'nurse' || userRole === 'midwife') {
                     router.replace('/dashboard/nurse');
                 } else if (['nurse-assistant', 'mental-health'].includes(userRole)) {
                     router.replace('/dashboard/staff');
                 } else if (userRole === 'partner') {
                     router.replace('/dashboard/partner');
                 }
-            } else if (pathname.startsWith('/dashboard/doctor') && userRole !== 'doctor') {
+            } else if (
+                pathname.startsWith('/dashboard/doctor') &&
+                userRole !== 'doctor' &&
+                !(isSharedProviderRoute && ['nurse', 'midwife'].includes(userRole))
+            ) {
                 router.replace('/dashboard');
-            } else if (pathname.startsWith('/dashboard/nurse') && userRole !== 'nurse') {
+            } else if (pathname.startsWith('/dashboard/nurse') && !['nurse', 'midwife'].includes(userRole)) {
                 router.replace('/dashboard');
             } else if (pathname.startsWith('/dashboard/partner') && userRole !== 'partner') {
                 router.replace('/dashboard');
             } else if (
                 pathname.startsWith('/dashboard/staff') &&
-                !['doctor', 'nurse', 'nurse-assistant', 'mental-health'].includes(userRole) &&
+                !['doctor', 'nurse', 'midwife', 'nurse-assistant', 'mental-health'].includes(userRole) &&
                 !profile?.facility_staff
             ) {
                 router.replace('/dashboard');

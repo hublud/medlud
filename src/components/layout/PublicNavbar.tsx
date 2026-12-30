@@ -48,6 +48,12 @@ export function PublicNavbar() {
               <Link href="/" className="text-sm font-medium text-text-secondary hover:text-primary transition-colors whitespace-nowrap">
                 Home
               </Link>
+              <Link href="/find-doctor" className="text-sm font-medium text-text-secondary hover:text-primary transition-colors whitespace-nowrap">
+                Find a Doctor
+              </Link>
+              <Link href="/find-nurse" className="text-sm font-medium text-text-secondary hover:text-primary transition-colors whitespace-nowrap">
+                Find a Nurse
+              </Link>
               <Link href="/#how-it-works" className="text-sm font-medium text-text-secondary hover:text-primary transition-colors whitespace-nowrap">
                 How It Works
               </Link>
@@ -116,6 +122,8 @@ export function PublicNavbar() {
           <div className="lg:hidden absolute top-16 left-0 w-full bg-white border-b border-border shadow-xl max-h-[calc(100vh-64px)] overflow-y-auto">
             <div className="px-4 pt-2 pb-6 space-y-1">
               <Link href="/" onClick={() => setIsMenuOpen(false)} className="block px-3 py-2.5 text-base font-medium text-text-primary hover:bg-gray-50 rounded-lg">Home</Link>
+              <Link href="/find-doctor" onClick={() => setIsMenuOpen(false)} className="block px-3 py-2.5 text-base font-medium text-text-primary hover:bg-gray-50 rounded-lg">Find a Doctor</Link>
+              <Link href="/find-nurse" onClick={() => setIsMenuOpen(false)} className="block px-3 py-2.5 text-base font-medium text-text-primary hover:bg-gray-50 rounded-lg">Find a Nurse</Link>
               <Link href="/#how-it-works" onClick={() => setIsMenuOpen(false)} className="block px-3 py-2.5 text-base font-medium text-text-primary hover:bg-gray-50 rounded-lg">How It Works</Link>
               <Link href="/#about" onClick={() => setIsMenuOpen(false)} className="block px-3 py-2.5 text-base font-medium text-text-primary hover:bg-gray-50 rounded-lg">About Medlud</Link>
               <div className="pt-2 border-t border-border mt-2 flex gap-2">

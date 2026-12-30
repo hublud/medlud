@@ -84,34 +84,34 @@ export default function OnboardingLayout({
     const progress = showProgress ? ((currentStepIndex + 1) / steps.length) * 100 : 0;
 
     return (
-        <div className="min-h-screen flex flex-col items-center justify-center py-12 px-4 sm:px-6 lg:px-8 bg-background relative overflow-hidden">
-            {/* Dynamic Background Elements */}
-            <div className="absolute top-0 right-0 -z-10 w-64 h-64 bg-primary/5 rounded-full blur-3xl opacity-50" />
-            <div className="absolute bottom-0 left-0 -z-10 w-64 h-64 bg-secondary/5 rounded-full blur-3xl opacity-30" />
+        <div className="min-h-screen flex flex-col items-center justify-center py-10 px-4 sm:px-6 lg:px-8 bg-gradient-to-b from-emerald-50/60 via-background to-background relative overflow-hidden">
+            {/* Ambient Gradient Elements */}
+            <div className="pointer-events-none absolute -top-24 -right-20 -z-10 w-96 h-96 bg-primary/10 rounded-full blur-3xl" />
+            <div className="pointer-events-none absolute -bottom-24 -left-20 -z-10 w-96 h-96 bg-secondary/10 rounded-full blur-3xl" />
 
             {/* Success Toast */}
             {showWelcome && (
-                <div className="fixed top-8 left-1/2 -translate-x-1/2 z-50 animate-in slide-in-from-top-full duration-500">
-                    <div className="bg-emerald-500 text-white px-6 py-3 rounded-full shadow-2xl flex items-center gap-3 border border-emerald-400">
-                        <div className="bg-white/20 p-1 rounded-full">
-                            <span className="text-sm">✓</span>
+                <div className="fixed top-6 left-1/2 -translate-x-1/2 z-50 animate-in slide-in-from-top-full duration-500">
+                    <div className="bg-emerald-600 text-white px-5 py-2.5 rounded-full shadow-2xl flex items-center gap-2.5 border border-emerald-400">
+                        <div className="bg-white/20 w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold">
+                            ✓
                         </div>
-                        <p className="font-medium">{firstName}, you are logged in!</p>
+                        <p className="text-sm font-semibold">{firstName}, you are logged in!</p>
                     </div>
                 </div>
             )}
 
-            <div className="w-full max-w-md space-y-6">
+            <div className="w-full max-w-md space-y-5">
                 {/* Progress Bar */}
                 {showProgress && (
-                    <div className="bg-white p-4 rounded-xl border border-border shadow-sm space-y-3 animate-in fade-in slide-in-from-top-4 duration-500">
-                        <div className="flex justify-between items-center text-xs font-bold text-text-secondary uppercase tracking-widest">
+                    <div className="bg-white/90 backdrop-blur-sm p-4 rounded-2xl border border-border shadow-sm space-y-2.5">
+                        <div className="flex justify-between items-center text-[11px] font-bold text-text-secondary uppercase tracking-widest">
                             <span>Step {currentStepIndex + 1} of {steps.length}</span>
                             <span className="text-primary">{steps[currentStepIndex].label}</span>
                         </div>
                         <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
                             <div
-                                className="h-full bg-primary transition-all duration-700 ease-out shadow-sm shadow-primary/30"
+                                className="h-full bg-gradient-to-r from-primary to-teal-500 rounded-full transition-all duration-700 ease-out"
                                 style={{ width: `${progress}%` }}
                             />
                         </div>
@@ -119,15 +119,16 @@ export default function OnboardingLayout({
                             {steps.map((_, i) => (
                                 <div
                                     key={i}
-                                    className={`h-1 flex-1 rounded-full transition-colors duration-500 ${i <= currentStepIndex ? 'bg-primary' : 'bg-gray-200'
-                                        }`}
+                                    className={`h-1 flex-1 rounded-full transition-colors duration-500 ${
+                                        i <= currentStepIndex ? 'bg-primary' : 'bg-gray-200'
+                                    }`}
                                 />
                             ))}
                         </div>
                     </div>
                 )}
 
-                <div className="bg-white p-5 sm:p-8 rounded-2xl shadow-lg border border-border">
+                <div className="bg-white p-6 sm:p-8 rounded-3xl shadow-xl shadow-slate-900/5 border border-border">
                     {children}
                 </div>
             </div>

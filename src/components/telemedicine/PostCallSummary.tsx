@@ -30,11 +30,10 @@ export const PostCallSummary: React.FC<PostCallSummaryProps> = ({ callId, onRetu
                         ai_summary
                     `)
                     .eq('id', callId)
-                    .single();
+                    .maybeSingle();
 
                 if (error) {
-                    console.error('Telemedicine Fetch Error:', JSON.stringify(error, null, 2));
-                    throw error;
+                    console.warn('Telemedicine summary lookup:', error.message);
                 }
 
                 if (data && data.provider_id) {
@@ -151,7 +150,10 @@ export const PostCallSummary: React.FC<PostCallSummaryProps> = ({ callId, onRetu
                     Return to Dashboard
                 </Button>
 
-                <Link href="/dashboard/appointments/book" className="flex-1">
+                <Link
+                    href={callData?.provider_id ? `/dashboard/appointments/book?providerId=${callData.provider_id}` : '/find-doctor'}
+                    className="flex-1"
+                >
                     <Button className="w-full justify-center rounded-xl h-12 shadow-lg shadow-primary/20">
                         <Calendar size={18} className="mr-2" />
                         Book Follow-up

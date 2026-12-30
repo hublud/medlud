@@ -1,213 +1,475 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import Link from 'next/link';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Search,
+  ShieldCheck,
+  Stethoscope,
+  SlidersHorizontal,
+  X,
+  ArrowUpDown,
+  Sparkles,
+} from 'lucide-react';
 import { PublicNavbar } from '@/components/layout/PublicNavbar';
 import { Button } from '@/components/ui/Button';
-import { Search, MapPin, ShieldCheck, Stethoscope, Video, Phone, MessageSquare, Clock, Filter, Star } from 'lucide-react';
+import {
+  FilterDrawer,
+  MarketplaceFilters,
+} from '@/components/marketplace/FilterDrawer';
+import {
+  ProviderCard,
+  ProviderCardSkeleton,
+  MarketplaceProvider,
+} from '@/components/marketplace/ProviderCard';
+
+const EMPTY_FILTERS: MarketplaceFilters = {
+  providerType: 'all',
+  speciality: '',
+  location: '',
+  consultationType: '',
+  maxPrice: '',
+};
+
+const QUICK_SPECIALITIES = [
+  'All Specialities',
+  'General Practice',
+  'Pediatrics',
+  'Obstetrics & Gynecology',
+  'Internal Medicine',
+  'Cardiology',
+  'Dermatology',
+  'Mental Health',
+];
+
+const ROLE_TABS = [
+  { value: 'all', label: 'All Professionals' },
+  { value: 'doctor', label: 'Doctors' },
+  { value: 'nurse', label: 'Nurses' },
+  { value: 'midwife', label: 'Midwives' },
+];
+
+type SortOption = 'recommended' | 'price_asc' | 'rating_desc' | 'experience_desc';
 
 export default function FindDoctorPage() {
-  const [providers, setProviders] = useState<any[]>([]);
+  const [providers, setProviders] = useState<MarketplaceProvider[]>([]);
   const [loading, setLoading] = useState(true);
-  const [providerType, setProviderType] = useState('all');
   const [q, setQ] = useState('');
-  const [speciality, setSpeciality] = useState('');
-  const [location, setLocation] = useState('');
-  const [consultationType, setConsultationType] = useState('');
-  const [maxPrice, setMaxPrice] = useState('');
+  const [appliedFilters, setAppliedFilters] = useState<MarketplaceFilters>(EMPTY_FILTERS);
+  const [draftFilters, setDraftFilters] = useState<MarketplaceFilters>(EMPTY_FILTERS);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [sortBy, setSortBy] = useState<SortOption>('recommended');
+  const [initialized, setInitialized] = useState(false);
 
-  const fetchDoctors = async () => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams({ type: providerType });
-      if (q) params.set('q', q);
-      if (speciality) params.set('speciality', speciality);
-      if (location) params.set('location', location);
-      if (consultationType) params.set('consultationType', consultationType);
-      if (maxPrice) params.set('maxPrice', maxPrice);
+  const fetchProviders = useCallback(
+    async (queryText: string, f: MarketplaceFilters) => {
+      setLoading(true);
+      try {
+        const params = new URLSearchParams({ type: f.providerType || 'all' });
+        if (queryText.trim()) params.set('q', queryText.trim());
+        if (f.speciality.trim()) params.set('speciality', f.speciality.trim());
+        if (f.location.trim()) params.set('location', f.location.trim());
+        if (f.consultationType) params.set('consultationType', f.consultationType);
+        if (f.maxPrice) params.set('maxPrice', f.maxPrice);
 
-      const res = await fetch(`/api/marketplace/providers?${params.toString()}`, { cache: 'no-store' });
-      const data = await res.json();
-      setProviders(data.providers || []);
-    } catch (err) {
-      console.error('Failed to load doctors:', err);
-    } finally {
-      setLoading(false);
-    }
+        const res = await fetch(`/api/marketplace/providers?${params.toString()}`, {
+          cache: 'no-store',
+        });
+        const data = await res.json();
+        setProviders(data.providers || []);
+      } catch (err) {
+        console.error('Failed to load providers:', err);
+        setProviders([]);
+      } finally {
+        setLoading(false);
+      }
+    },
+    []
+  );
+
+  // Read URL params once on mount so PublicNavbar search links work seamlessly
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const initialQ = sp.get('q') || '';
+    const initialFilters: MarketplaceFilters = {
+      providerType: sp.get('type') || 'all',
+      speciality: sp.get('speciality') || '',
+      location: sp.get('location') || '',
+      consultationType: sp.get('consultationType') || '',
+      maxPrice: sp.get('maxPrice') || '',
+    };
+    setQ(initialQ);
+    setAppliedFilters(initialFilters);
+    setDraftFilters(initialFilters);
+    setInitialized(true);
+    fetchProviders(initialQ, initialFilters);
+  }, [fetchProviders]);
+
+  const openDrawer = () => {
+    setDraftFilters(appliedFilters);
+    setIsDrawerOpen(true);
   };
 
-  useEffect(() => {
-    fetchDoctors();
-  }, []);
+  const applyDrawerFilters = () => {
+    setAppliedFilters(draftFilters);
+    setIsDrawerOpen(false);
+    fetchProviders(q, draftFilters);
+  };
+
+  const resetAllFilters = () => {
+    setQ('');
+    setAppliedFilters(EMPTY_FILTERS);
+    setDraftFilters(EMPTY_FILTERS);
+    setIsDrawerOpen(false);
+    fetchProviders('', EMPTY_FILTERS);
+  };
+
+  const handleRoleTab = (role: string) => {
+    const next = { ...appliedFilters, providerType: role };
+    setAppliedFilters(next);
+    setDraftFilters(next);
+    fetchProviders(q, next);
+  };
+
+  const handleQuickSpeciality = (spec: string) => {
+    const value = spec === 'All Specialities' ? '' : spec;
+    const next = { ...appliedFilters, speciality: value };
+    setAppliedFilters(next);
+    setDraftFilters(next);
+    fetchProviders(q, next);
+  };
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    fetchProviders(q, appliedFilters);
+  };
+
+  const removeFilter = (key: keyof MarketplaceFilters | 'q') => {
+    if (key === 'q') {
+      setQ('');
+      fetchProviders('', appliedFilters);
+      return;
+    }
+    const next = {
+      ...appliedFilters,
+      [key]: key === 'providerType' ? 'all' : '',
+    };
+    setAppliedFilters(next);
+    setDraftFilters(next);
+    fetchProviders(q, next);
+  };
+
+  const activeFilterCount = useMemo(() => {
+    let count = 0;
+    if (appliedFilters.providerType && appliedFilters.providerType !== 'all') count += 1;
+    if (appliedFilters.speciality) count += 1;
+    if (appliedFilters.location) count += 1;
+    if (appliedFilters.consultationType) count += 1;
+    if (appliedFilters.maxPrice) count += 1;
+    return count;
+  }, [appliedFilters]);
+
+  const activeChips = useMemo(() => {
+    const chips: Array<{ key: keyof MarketplaceFilters | 'q'; label: string }> = [];
+    if (q.trim()) chips.push({ key: 'q', label: `"${q.trim()}"` });
+    if (appliedFilters.providerType && appliedFilters.providerType !== 'all') {
+      chips.push({
+        key: 'providerType',
+        label:
+          appliedFilters.providerType.charAt(0).toUpperCase() +
+          appliedFilters.providerType.slice(1),
+      });
+    }
+    if (appliedFilters.speciality) chips.push({ key: 'speciality', label: appliedFilters.speciality });
+    if (appliedFilters.location) chips.push({ key: 'location', label: appliedFilters.location });
+    if (appliedFilters.consultationType) {
+      chips.push({
+        key: 'consultationType',
+        label: appliedFilters.consultationType.replace('_', ' '),
+      });
+    }
+    if (appliedFilters.maxPrice) {
+      chips.push({
+        key: 'maxPrice',
+        label: `Max ₦${Number(appliedFilters.maxPrice).toLocaleString()}`,
+      });
+    }
+    return chips;
+  }, [q, appliedFilters]);
+
+  const availableSpecialities = useMemo(() => {
+    const fromData = providers.map((p) => p.speciality).filter(Boolean) as string[];
+    return Array.from(new Set([...fromData, ...QUICK_SPECIALITIES.slice(1)]));
+  }, [providers]);
+
+  const availableLocations = useMemo(() => {
+    const fromData = providers.map((p) => p.practice_location).filter(Boolean) as string[];
+    return Array.from(
+      new Set([...fromData, 'Lagos', 'Abuja', 'Port Harcourt', 'Ibadan', 'Kano', 'Enugu'])
+    );
+  }, [providers]);
+
+  const sortedProviders = useMemo(() => {
+    const list = [...providers];
+    if (sortBy === 'price_asc') {
+      list.sort((a, b) => (a.min_price_ngn ?? Number.MAX_SAFE_INTEGER) - (b.min_price_ngn ?? Number.MAX_SAFE_INTEGER));
+    } else if (sortBy === 'rating_desc') {
+      list.sort((a, b) => (b.avg_rating ?? 0) - (a.avg_rating ?? 0));
+    } else if (sortBy === 'experience_desc') {
+      list.sort((a, b) => (b.years_of_experience ?? 0) - (a.years_of_experience ?? 0));
+    }
+    return list;
+  }, [providers, sortBy]);
 
   return (
     <div className="min-h-screen bg-background">
       <PublicNavbar />
 
-      <main className="pt-24 pb-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
-        <div className="mb-8">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-primary/10 text-primary mb-3">
-            <ShieldCheck size={14} /> Verified Healthcare Professionals
-          </span>
-          <h1 className="text-3xl sm:text-4xl font-bold text-text-primary tracking-tight">
-            Find a Healthcare Professional
-          </h1>
-          <p className="text-text-secondary mt-2 max-w-2xl">
-            Browse verified doctors, nurses, and midwives with their own digital practices, transparent rate cards, and real-time availability.
-          </p>
-        </div>
+      {/* Hero Discovery Header */}
+      <section className="relative pt-24 pb-10 sm:pt-28 sm:pb-12 px-4 sm:px-6 lg:px-8 border-b border-border/70 bg-gradient-to-b from-emerald-50/70 via-white to-white overflow-hidden">
+        <div className="pointer-events-none absolute -top-24 right-0 w-96 h-96 rounded-full bg-primary/10 blur-3xl -z-0" />
+        <div className="pointer-events-none absolute top-10 -left-20 w-72 h-72 rounded-full bg-secondary/10 blur-3xl -z-0" />
 
-        {/* Search & Filters */}
-        <div className="bg-white rounded-2xl border border-border p-4 sm:p-5 mb-8 shadow-sm">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
-            <div className="lg:col-span-2 relative">
-              <Search size={16} className="absolute left-3.5 top-3 text-text-secondary" />
+        <div className="relative z-10 max-w-7xl mx-auto">
+          <div className="max-w-2xl mb-7">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white border border-primary/20 text-primary shadow-sm mb-3">
+              <ShieldCheck size={14} /> MDCN &amp; NMCN Verified Network
+            </span>
+            <h1 className="text-3xl sm:text-4xl lg:text-[2.75rem] font-extrabold text-text-primary tracking-tight leading-tight">
+              Find a Healthcare Professional
+            </h1>
+            <p className="text-sm sm:text-base text-text-secondary mt-2.5 leading-relaxed">
+              Browse verified doctors, nurses, and midwives with transparent rate cards, real-time availability, and instant online booking.
+            </p>
+          </div>
+
+          {/* Role Segmented Tabs */}
+          <div className="flex items-center gap-1.5 p-1 bg-slate-100/90 border border-border/60 rounded-2xl w-fit max-w-full overflow-x-auto no-scrollbar mb-4">
+            {ROLE_TABS.map((tab) => {
+              const active = appliedFilters.providerType === tab.value;
+              return (
+                <button
+                  key={tab.value}
+                  type="button"
+                  onClick={() => handleRoleTab(tab.value)}
+                  className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all ${
+                    active
+                      ? 'bg-white text-primary shadow-sm'
+                      : 'text-text-secondary hover:text-text-primary'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Clean Search Bar + Filter Drawer Trigger */}
+          <form
+            onSubmit={handleSearchSubmit}
+            className="flex flex-col sm:flex-row gap-2.5 bg-white p-2 rounded-2xl border border-border shadow-lg shadow-slate-900/5"
+          >
+            <div className="relative flex-1">
+              <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                placeholder="Search doctor name, speciality, or symptom..."
-                className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
+                placeholder="Search by doctor name, speciality, condition, or service..."
+                className="w-full pl-11 pr-10 py-3 rounded-xl text-sm text-text-primary placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-primary/20"
               />
+              {q && (
+                <button
+                  type="button"
+                  onClick={() => removeFilter('q')}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-full text-slate-400 hover:text-text-primary hover:bg-gray-100"
+                  aria-label="Clear search"
+                >
+                  <X size={15} />
+                </button>
+              )}
             </div>
-            <select
-              value={providerType}
-              onChange={(e) => setProviderType(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-xl border border-border text-sm bg-white focus:outline-none focus:ring-2 focus:ring-primary/30"
-            >
-              <option value="all">All Professionals</option>
-              <option value="doctor">Doctor</option>
-              <option value="nurse">Nurse</option>
-              <option value="midwife">Midwife</option>
-            </select>
-            <input
-              value={speciality}
-              onChange={(e) => setSpeciality(e.target.value)}
-              placeholder="Speciality (e.g. Pediatrics)"
-              className="w-full px-3 py-2.5 rounded-xl border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
-            />
-            <input
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-              placeholder="Location (e.g. Lagos)"
-              className="w-full px-3 py-2.5 rounded-xl border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
-            />
-            <select
-              value={consultationType}
-              onChange={(e) => setConsultationType(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-xl border border-border text-sm bg-white focus:outline-none focus:ring-2 focus:ring-primary/30"
-            >
-              <option value="">All Consultation Types</option>
-              <option value="chat">Chat Consultation</option>
-              <option value="audio">Audio Consultation</option>
-              <option value="video">Video Consultation</option>
-              <option value="follow_up">Follow-up Consultation</option>
-            </select>
-            <div className="flex gap-2">
-              <input
-                type="number"
-                value={maxPrice}
-                onChange={(e) => setMaxPrice(e.target.value)}
-                placeholder="Max ₦"
-                className="w-full px-3 py-2.5 rounded-xl border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
-              />
-              <Button variant="primary" onClick={fetchDoctors} className="shrink-0 flex items-center gap-1.5">
-                <Filter size={15} /> Filter
+
+            <div className="flex gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={openDrawer}
+                className={`inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl border text-sm font-semibold transition-all ${
+                  activeFilterCount > 0
+                    ? 'border-primary bg-primary/5 text-primary'
+                    : 'border-border bg-gray-50/70 text-text-primary hover:bg-gray-100'
+                }`}
+              >
+                <SlidersHorizontal size={16} />
+                <span>Filters</span>
+                {activeFilterCount > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-primary text-white text-[11px] font-bold">
+                    {activeFilterCount}
+                  </span>
+                )}
+              </button>
+
+              <Button type="submit" variant="primary" className="rounded-xl px-6 py-3 text-sm font-semibold shadow-sm shadow-primary/20">
+                Search
               </Button>
             </div>
+          </form>
+
+          {/* Quick Speciality Pills */}
+          <div className="flex items-center gap-2 mt-4 overflow-x-auto no-scrollbar pb-1">
+            {QUICK_SPECIALITIES.map((spec) => {
+              const isAll = spec === 'All Specialities';
+              const active = isAll
+                ? !appliedFilters.speciality
+                : appliedFilters.speciality.toLowerCase() === spec.toLowerCase();
+              return (
+                <button
+                  key={spec}
+                  type="button"
+                  onClick={() => handleQuickSpeciality(spec)}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap border transition-all ${
+                    active
+                      ? 'bg-primary text-white border-primary shadow-sm'
+                      : 'bg-white text-text-secondary border-border hover:border-primary/40 hover:text-primary'
+                  }`}
+                >
+                  {spec}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* Main Content */}
+      <main className="py-8 sm:py-10 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
+        {/* Active Filter Chips */}
+        {activeChips.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 mb-6">
+            <span className="text-xs font-semibold text-text-secondary mr-1">Active:</span>
+            {activeChips.map((chip) => (
+              <button
+                key={chip.key}
+                type="button"
+                onClick={() => removeFilter(chip.key)}
+                className="inline-flex items-center gap-1.5 pl-3 pr-2 py-1 rounded-full bg-primary/10 text-primary text-xs font-semibold hover:bg-primary/20 transition-colors capitalize"
+              >
+                {chip.label}
+                <X size={13} />
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={resetAllFilters}
+              className="text-xs font-semibold text-text-secondary hover:text-primary underline underline-offset-2 ml-1"
+            >
+              Clear all
+            </button>
+          </div>
+        )}
+
+        {/* Results Toolbar */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
+          <div className="flex items-center gap-2">
+            <p className="text-sm font-medium text-text-secondary">
+              {loading && !initialized ? (
+                'Finding verified professionals...'
+              ) : (
+                <>
+                  Showing{' '}
+                  <span className="font-bold text-text-primary">{sortedProviders.length}</span>{' '}
+                  verified {sortedProviders.length === 1 ? 'professional' : 'professionals'}
+                </>
+              )}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <ArrowUpDown size={14} className="text-text-secondary shrink-0" />
+            <label htmlFor="sort-providers" className="text-xs font-medium text-text-secondary whitespace-nowrap">
+              Sort by
+            </label>
+            <select
+              id="sort-providers"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortOption)}
+              className="px-3 py-1.5 rounded-xl border border-border bg-white text-xs sm:text-sm font-medium text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/25"
+            >
+              <option value="recommended">Recommended</option>
+              <option value="price_asc">Lowest Fee</option>
+              <option value="rating_desc">Highest Rated</option>
+              <option value="experience_desc">Most Experienced</option>
+            </select>
           </div>
         </div>
 
-        {/* Results */}
+        {/* Results Grid */}
         {loading ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {[1, 2, 3].map((i) => (
-              <div key={i} className="bg-white rounded-2xl border border-border p-6 h-64 animate-pulse" />
+            {[1, 2, 3, 4, 5, 6].map((i) => (
+              <ProviderCardSkeleton key={i} />
             ))}
           </div>
-        ) : providers.length === 0 ? (
-          <div className="bg-white rounded-2xl border border-border p-12 text-center">
-            <Stethoscope size={40} className="mx-auto text-text-secondary/50 mb-3" />
-            <h3 className="text-lg font-semibold text-text-primary mb-1">No Verified Doctors Match Your Search</h3>
-            <p className="text-sm text-text-secondary mb-4">
-              Try adjusting your filters or check back soon as more doctors publish their digital practices.
+        ) : sortedProviders.length === 0 ? (
+          <div className="bg-white rounded-3xl border border-border p-10 sm:p-14 text-center max-w-2xl mx-auto shadow-sm">
+            <div className="w-16 h-16 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mx-auto mb-4">
+              <Stethoscope size={30} />
+            </div>
+            <h3 className="text-xl font-bold text-text-primary mb-2">
+              No professionals match these filters
+            </h3>
+            <p className="text-sm text-text-secondary mb-6 leading-relaxed">
+              Try broadening your search, removing a filter, or checking back soon as more verified providers publish their digital practices.
             </p>
-            <Button variant="outline" onClick={() => { setProviderType('all'); setQ(''); setSpeciality(''); setLocation(''); setConsultationType(''); setMaxPrice(''); fetch('/api/marketplace/providers?type=all', { cache: 'no-store' }).then(r => r.json()).then(d => setProviders(d.providers || [])); }}>
-              Reset Filters
-            </Button>
+            <div className="flex flex-wrap justify-center gap-3">
+              <Button variant="primary" onClick={resetAllFilters} className="rounded-xl">
+                Reset All Filters
+              </Button>
+              <Button variant="outline" onClick={openDrawer} className="rounded-xl">
+                Adjust Filters
+              </Button>
+            </div>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {providers.map((doc) => (
-              <div key={doc.id} className="bg-white rounded-2xl border border-border p-6 flex flex-col justify-between shadow-sm hover:shadow-md transition-shadow">
-                <div>
-                  <div className="flex items-start gap-4 mb-4">
-                    <div className="w-16 h-16 rounded-2xl bg-primary/10 text-primary flex items-center justify-center font-bold text-xl shrink-0 overflow-hidden">
-                      {doc.profile_photo_url ? (
-                        <img src={doc.profile_photo_url} alt={doc.full_name} className="w-full h-full object-cover" />
-                      ) : (
-                        doc.full_name?.charAt(0) || 'D'
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <h2 className="text-lg font-bold text-text-primary truncate">{doc.full_name}</h2>
-                        <ShieldCheck size={16} className="text-primary shrink-0" />
-                      </div>
-                      <p className="text-sm font-medium text-primary">{doc.speciality}</p>
-                      <div className="flex items-center gap-2 mt-0.5">
-                        <p className="text-xs text-text-secondary">{doc.qualifications}</p>
-                        {doc.avg_rating ? (
-                          <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded-md">
-                            <Star size={11} className="fill-amber-500 text-amber-500" /> {doc.avg_rating} ({doc.rating_count})
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-text-secondary bg-gray-100 px-1.5 py-0.5 rounded-md">
-                            <Star size={10} className="text-gray-400" /> New
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {doc.practice_location && (
-                    <div className="flex items-center gap-1.5 text-xs text-text-secondary mb-3">
-                      <MapPin size={14} /> {doc.practice_location}
-                    </div>
-                  )}
-
-                  <p className="text-sm text-text-secondary line-clamp-2 mb-4">
-                    {doc.biography || 'Verified Medlud medical practitioner.'}
-                  </p>
-
-                  {/* Consultation Types */}
-                  <div className="flex flex-wrap gap-1.5 mb-4">
-                    {doc.services?.slice(0, 3).map((s: any) => (
-                      <span key={s.id} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gray-50 border border-border text-xs font-medium text-text-primary">
-                        {s.consultation_type === 'video' && <Video size={12} className="text-secondary" />}
-                        {s.consultation_type === 'audio' && <Phone size={12} className="text-primary" />}
-                        {s.consultation_type === 'chat' && <MessageSquare size={12} className="text-amber-600" />}
-                        {s.service_name}: ₦{Number(s.price_ngn).toLocaleString()}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="pt-4 border-t border-border flex items-center justify-between">
-                  <div>
-                    <span className="text-xs text-text-secondary block">Starting from</span>
-                    <span className="text-base font-bold text-text-primary">
-                      {doc.min_price_ngn !== null ? `₦${Number(doc.min_price_ngn).toLocaleString()}` : 'Contact'}
-                    </span>
-                  </div>
-                  <Link href={`/doctors/${doc.slug}`}>
-                    <Button variant="primary" size="sm">View & Book</Button>
-                  </Link>
-                </div>
-              </div>
+            {sortedProviders.map((doc) => (
+              <ProviderCard key={doc.id} provider={doc} />
             ))}
           </div>
         )}
+
+        {/* Helpful CTA Strip */}
+        <div className="mt-12 rounded-3xl bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-950 text-white p-6 sm:p-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-lg">
+          <div className="space-y-1">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
+              <Sparkles size={13} /> Are you a licensed doctor or nurse?
+            </span>
+            <h3 className="text-lg sm:text-xl font-bold">Launch your digital practice on Medlud</h3>
+            <p className="text-xs sm:text-sm text-slate-300">
+              Set your own consultation rate card, manage your calendar, and reach patients nationwide.
+            </p>
+          </div>
+          <a href="/join" className="shrink-0">
+            <Button
+              variant="outline"
+              className="bg-white text-slate-900 border-white hover:bg-emerald-50 font-semibold rounded-xl whitespace-nowrap"
+            >
+              Join as Provider
+            </Button>
+          </a>
+        </div>
       </main>
+
+      {/* Slide-Over Filter Drawer */}
+      <FilterDrawer
+        isOpen={isDrawerOpen}
+        onClose={() => setIsDrawerOpen(false)}
+        filters={draftFilters}
+        onChange={setDraftFilters}
+        onApply={applyDrawerFilters}
+        onReset={resetAllFilters}
+        showProviderType={true}
+        availableSpecialities={availableSpecialities}
+        availableLocations={availableLocations}
+      />
     </div>
   );
 }

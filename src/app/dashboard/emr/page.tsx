@@ -74,6 +74,14 @@ export default function PatientEMRPage() {
     const [submittingResponse, setSubmittingResponse] = useState(false);
 
     useEffect(() => {
+        const sp = new URLSearchParams(window.location.search);
+        const initialFilter = (sp.get('filter') || '').toUpperCase();
+        if (['ALL', 'CONSULTATION', 'PRESCRIPTION', 'LAB', 'REFERRAL', 'UPLOAD'].includes(initialFilter)) {
+            setFilterType(initialFilter);
+        }
+    }, []);
+
+    useEffect(() => {
         if (user) {
             fetchEMRData();
         }

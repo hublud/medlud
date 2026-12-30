@@ -88,17 +88,18 @@ export default function BasicInfoPage() {
     };
 
     return (
-        <div className="space-y-6 animate-in fade-in slide-in-from-right-8 duration-500">
-            <button 
+        <div className="space-y-5">
+            <button
+                type="button"
                 onClick={() => router.push('/join')}
-                className="flex items-center text-sm font-medium text-text-secondary hover:text-primary transition-colors group mb-2"
+                className="inline-flex items-center text-sm font-medium text-text-secondary hover:text-primary transition-colors group"
             >
-                <ArrowLeft size={16} className="mr-2 group-hover:-translate-x-1 transition-transform" />
+                <ArrowLeft size={16} className="mr-1.5 group-hover:-translate-x-0.5 transition-transform" />
                 Back
             </button>
-            <div className="text-center">
-                <h1 className="text-2xl font-bold text-text-primary">Tell us about yourself</h1>
-                <p className="text-text-secondary mt-1">We need this to setup your account</p>
+            <div className="text-center space-y-1">
+                <h1 className="text-2xl font-extrabold text-text-primary tracking-tight">Tell us about yourself</h1>
+                <p className="text-sm text-text-secondary">We need these details to set up your Medlud account</p>
             </div>
 
             {error && (
@@ -208,7 +209,7 @@ export default function BasicInfoPage() {
                 </div>
 
                 <p className="text-xs text-text-secondary">
-                    By continuing, you agree to our <Link href="#" className="text-primary hover:underline">Terms of Service</Link> and <Link href="#" className="text-primary hover:underline">Privacy Policy</Link>.
+                    By continuing, you agree to our <Link href="/terms" className="text-primary font-medium hover:underline">Terms of Service</Link> and <Link href="/privacy-policy" className="text-primary font-medium hover:underline">Privacy Policy</Link>.
                 </p>
 
                 <Button type="submit" fullWidth size="lg" className="mt-4" isLoading={loading}>

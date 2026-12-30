@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
+import { compressImageToDataUrl } from '@/lib/imageUtils';
 import { Button } from '@/components/ui/Button';
 import {
   Building2,
@@ -85,14 +86,17 @@ export default function DoctorMyPracticePage() {
     load();
   }, []);
 
-  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      setForm((prev) => ({ ...prev, profile_photo_url: reader.result as string }));
-    };
-    reader.readAsDataURL(file);
+    try {
+      const compressed = await compressImageToDataUrl(file, 512, 0.85);
+      setForm((prev) => ({ ...prev, profile_photo_url: compressed }));
+      setMessage('Photo ready — click "Save Profile Changes" to update the marketplace.');
+    } catch (err: any) {
+      setMessage(err.message || 'Could not process image.');
+    }
+    e.target.value = '';
   };
 
   const handleSave = async (e: React.FormEvent) => {

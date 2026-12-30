@@ -56,6 +56,51 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 if (error) throw error;
 
                 if (data) {
+                    // Sync phone, state, country, full_name from Auth user_metadata if missing in profiles table
+                    let syncedData = { ...data };
+                    try {
+                        const { data: userData } = (await withTimeout(
+                            supabase.auth.getUser(),
+                            3000,
+                            'GetUser metadata timeout'
+                        )) as any;
+                        const meta = userData?.user?.user_metadata || {};
+                        const backfill: Record<string, any> = {};
+
+                        if (!syncedData.full_name && meta.full_name) {
+                            backfill.full_name = meta.full_name;
+                            syncedData.full_name = meta.full_name;
+                        }
+                        if (!syncedData.phone && meta.phone) {
+                            backfill.phone = meta.phone;
+                            syncedData.phone = meta.phone;
+                        }
+                        if (!syncedData.country && meta.country) {
+                            backfill.country = meta.country;
+                            syncedData.country = meta.country;
+                        }
+                        if (!syncedData.state && meta.state) {
+                            backfill.state = meta.state;
+                            syncedData.state = meta.state;
+                        }
+
+                        if (Object.keys(backfill).length > 0) {
+                            (supabase as any)
+                                .from('profiles')
+                                .update({ ...backfill, updated_at: new Date().toISOString() })
+                                .eq('id', userId)
+                                .then(({ error: bfErr }: any) => {
+                                    if (bfErr) {
+                                        console.warn('[Auth] Metadata backfill failed:', bfErr);
+                                    } else {
+                                        console.log('[Auth] Backfilled missing profile fields:', Object.keys(backfill));
+                                    }
+                                });
+                        }
+                    } catch (metaErr) {
+                        console.warn('[Auth] Error checking user_metadata for backfill:', metaErr);
+                    }
+
                     let staffData = null;
                     try {
                         const { data: staff } = await (supabase as any)
@@ -68,7 +113,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                     } catch (staffErr) {
                         console.warn('[Auth] Error fetching facility staff in context:', staffErr);
                     }
-                    const fullProfile = { ...data, facility_staff: staffData };
+                    const fullProfile = { ...syncedData, facility_staff: staffData };
                     setProfile(fullProfile);
                     profileFetchedFor.current = userId;
                     return fullProfile;
@@ -82,6 +127,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                         4000,
                         'GetUser timeout'
                     )) as any;
+                    const meta = userData.user?.user_metadata || {};
                     const { data: created, error: createErr } = (await withTimeout(
                         Promise.resolve(
                             supabase
@@ -89,6 +135,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                                 .insert({
                                     id: userId,
                                     email: userData.user?.email,
+                                    full_name: meta.full_name || null,
+                                    phone: meta.phone || null,
+                                    country: meta.country || 'NG',
+                                    state: meta.state || null,
                                     role: 'patient',
                                     onboarding_completed: false,
                                     updated_at: new Date().toISOString()

@@ -108,51 +108,72 @@ export default function JoinMedludPage() {
         ) : selectedRole === 'select' ? (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {/* Option A: Patient */}
-            <div className="bg-white rounded-2xl border border-border p-7 flex flex-col justify-between shadow-sm hover:shadow-md transition-shadow">
+            <div className="group bg-white rounded-3xl border border-border p-7 flex flex-col justify-between shadow-sm hover:shadow-lg hover:border-secondary/40 transition-all">
               <div>
-                <div className="w-12 h-12 rounded-xl bg-secondary/10 text-secondary flex items-center justify-center mb-5">
+                <div className="w-12 h-12 rounded-2xl bg-secondary/10 text-secondary flex items-center justify-center mb-5 group-hover:scale-105 transition-transform">
                   <UserPlus size={24} />
                 </div>
                 <h2 className="text-xl font-bold text-text-primary mb-2">Join as a Patient</h2>
-                <p className="text-sm text-text-secondary mb-6">
-                  Create your permanent Medlud Patient ID, discover verified doctors and nurses, book consultations, and access your longitudinal medical record.
+                <p className="text-sm text-text-secondary mb-5 leading-relaxed">
+                  Create your permanent Medlud Patient ID, discover verified doctors and nurses, book consultations, and access your medical record.
                 </p>
+                <ul className="space-y-2 text-xs text-text-secondary mb-6">
+                  <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-secondary shrink-0" /> Instant verified provider booking</li>
+                  <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-secondary shrink-0" /> Lifetime MED ID &amp; health history</li>
+                  <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-secondary shrink-0" /> Digital prescriptions &amp; lab results</li>
+                </ul>
               </div>
               <Link href="/basic-info?role=patient">
-                <Button variant="primary" className="w-full flex items-center justify-center gap-2">
+                <Button variant="primary" className="w-full rounded-xl py-2.5 flex items-center justify-center gap-2">
                   Create Patient Account <ArrowRight size={16} />
                 </Button>
               </Link>
             </div>
 
             {/* Option B: Doctor */}
-            <div className="bg-white rounded-2xl border-2 border-primary/20 p-7 flex flex-col justify-between shadow-sm hover:shadow-md transition-shadow">
+            <div className="relative group bg-white rounded-3xl border-2 border-primary/40 p-7 flex flex-col justify-between shadow-md hover:shadow-xl transition-all">
+              <span className="absolute -top-3 right-6 px-3 py-0.5 rounded-full bg-primary text-white text-[11px] font-bold tracking-wide shadow-sm">
+                MDCN Verified
+              </span>
               <div>
-                <div className="w-12 h-12 rounded-xl bg-primary/10 text-primary flex items-center justify-center mb-5">
+                <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mb-5 group-hover:scale-105 transition-transform">
                   <Stethoscope size={24} />
                 </div>
                 <h2 className="text-xl font-bold text-text-primary mb-2">Apply as a Doctor</h2>
-                <p className="text-sm text-text-secondary mb-6">
-                  Establish your own digital practice on Medlud. Set your own consultation rate card, manage availability, invite your patients, and use AI Clinical Copilot.
+                <p className="text-sm text-text-secondary mb-5 leading-relaxed">
+                  Establish your own digital practice on Medlud. Set your own consultation rate card, manage availability, and use AI Clinical Copilot.
                 </p>
+                <ul className="space-y-2 text-xs text-text-secondary mb-6">
+                  <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-primary shrink-0" /> Custom rate card &amp; schedule</li>
+                  <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-primary shrink-0" /> Shareable patient booking links</li>
+                  <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-primary shrink-0" /> Automated payouts &amp; AI notes</li>
+                </ul>
               </div>
-              <Button variant="primary" className="w-full flex items-center justify-center gap-2" onClick={() => setSelectedRole('doctor')}>
+              <Button variant="primary" className="w-full rounded-xl py-2.5 flex items-center justify-center gap-2 shadow-sm shadow-primary/20" onClick={() => setSelectedRole('doctor')}>
                 Apply as a Doctor <ArrowRight size={16} />
               </Button>
             </div>
 
             {/* Option C: Nurse */}
-            <div className="bg-white rounded-2xl border border-border p-7 flex flex-col justify-between shadow-sm hover:shadow-md transition-shadow">
+            <div className="relative group bg-white rounded-3xl border border-border p-7 flex flex-col justify-between shadow-sm hover:shadow-lg hover:border-amber-300 transition-all">
+              <span className="absolute -top-3 right-6 px-3 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-bold tracking-wide">
+                NMCN Verified
+              </span>
               <div>
-                <div className="w-12 h-12 rounded-xl bg-accent/15 text-amber-700 flex items-center justify-center mb-5">
+                <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center mb-5 group-hover:scale-105 transition-transform">
                   <HeartHandshake size={24} />
                 </div>
                 <h2 className="text-xl font-bold text-text-primary mb-2">Apply as a Nurse</h2>
-                <p className="text-sm text-text-secondary mb-6">
-                  Offer approved nursing services such as maternal health education, breastfeeding support, postnatal guidance, and telenursing consultations.
+                <p className="text-sm text-text-secondary mb-5 leading-relaxed">
+                  Offer approved nursing services such as maternal health education, breastfeeding support, postnatal guidance, and telenursing.
                 </p>
+                <ul className="space-y-2 text-xs text-text-secondary mb-6">
+                  <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-amber-600 shrink-0" /> Approved telenursing services</li>
+                  <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-amber-600 shrink-0" /> Maternal &amp; postnatal care tools</li>
+                  <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-amber-600 shrink-0" /> Verified public nurse profile</li>
+                </ul>
               </div>
-              <Button variant="outline" className="w-full flex items-center justify-center gap-2 border-primary text-primary" onClick={() => setSelectedRole('nurse')}>
+              <Button variant="outline" className="w-full rounded-xl py-2.5 flex items-center justify-center gap-2 border-primary text-primary hover:bg-primary/5" onClick={() => setSelectedRole('nurse')}>
                 Apply as a Nurse <ArrowRight size={16} />
               </Button>
             </div>

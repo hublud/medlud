@@ -58,93 +58,101 @@ export const AISummaryCard: React.FC<AISummaryCardProps> = ({ consultationText, 
 
     const isLoading = loading || isAnalyzing;
 
-
     if (isLoading) {
         return (
-            <div className="bg-gradient-to-br from-indigo-50 to-purple-50 p-6 rounded-xl border border-indigo-100 animate-pulse">
-                <div className="flex items-center gap-2 mb-4">
-                    <Loader2 className="text-indigo-400 animate-spin" size={20} />
-                    <div className="h-4 w-32 bg-indigo-200 rounded" />
+            <div className="bg-gradient-to-br from-indigo-50/80 to-white p-6 rounded-3xl border border-indigo-100 animate-pulse space-y-4">
+                <div className="flex items-center gap-2.5">
+                    <Loader2 className="text-indigo-500 animate-spin" size={20} />
+                    <div className="h-4 w-36 bg-indigo-200/70 rounded-lg" />
                 </div>
-                <div className="space-y-3">
-                    <div className="h-3 w-full bg-indigo-100 rounded" />
-                    <div className="h-3 w-2/3 bg-indigo-100 rounded" />
+                <div className="space-y-2.5">
+                    <div className="h-3.5 w-full bg-indigo-100 rounded" />
+                    <div className="h-3.5 w-2/3 bg-indigo-100 rounded" />
                 </div>
             </div>
         );
     }
 
+    const priorityStyle =
+        analysis.riskLevel === 'HIGH'
+            ? 'bg-red-50 text-red-700 border-red-200'
+            : analysis.riskLevel === 'MEDIUM'
+            ? 'bg-amber-50 text-amber-800 border-amber-200'
+            : 'bg-emerald-50 text-emerald-700 border-emerald-200';
+
     return (
-        <div className="bg-gradient-to-br from-white to-neutral-50 p-6 rounded-2xl border border-indigo-100 shadow-sm relative overflow-hidden group">
-            {/* Live Indicator */}
-            <div className="absolute top-0 right-0 p-2">
-                <div className="flex items-center gap-1.5 bg-indigo-50 px-2 py-0.5 rounded-full border border-indigo-100/30">
-                    <div className="w-1.5 h-1.5 bg-indigo-500 rounded-full animate-pulse" />
-                    <span className="text-[10px] font-bold text-indigo-500 uppercase tracking-tighter">Live Analysis</span>
-                </div>
-            </div>
-
-            <div className="flex items-center justify-between mb-5">
-                <h3 className="font-bold text-indigo-900 flex items-center gap-2">
-                    <div className="bg-indigo-50 p-1.5 rounded-lg border border-indigo-100">
-                        <Sparkles className="text-indigo-600" size={16} />
-                    </div>
-                    Medlud AI insight
+        <div className="bg-gradient-to-br from-indigo-50/40 via-white to-white p-5 sm:p-6 rounded-3xl border border-indigo-100 shadow-sm relative overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
+                <h3 className="font-bold text-indigo-950 flex items-center gap-2.5 text-base">
+                    <span className="bg-indigo-100/80 text-indigo-600 p-2 rounded-xl border border-indigo-200/60">
+                        <Sparkles size={16} />
+                    </span>
+                    Medlud AI Clinical Insight
                 </h3>
-                <div className={`
-                    text-[10px] font-black px-2.5 py-1 rounded-lg border shadow-sm
-                    ${analysis.riskLevel === 'HIGH' ? 'bg-red-50 text-red-600 border-red-100' :
-                        analysis.riskLevel === 'MEDIUM' ? 'bg-orange-50 text-orange-600 border-orange-100' :
-                            'bg-emerald-50 text-emerald-600 border-emerald-100'}
-                `}>
-                    {analysis.riskLevel} PRIORITY
+                <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 bg-indigo-50 px-2.5 py-1 rounded-full border border-indigo-100 text-[10px] font-bold text-indigo-600 uppercase tracking-wide">
+                        <span className="w-1.5 h-1.5 bg-indigo-500 rounded-full animate-pulse" />
+                        Live
+                    </span>
+                    <span className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full border uppercase tracking-wide ${priorityStyle}`}>
+                        {analysis.riskLevel} Priority
+                    </span>
                 </div>
             </div>
 
-            <div className="space-y-5">
-                <div>
-                    <label className="text-[10px] font-bold text-indigo-400 uppercase tracking-widest mb-1.5 block ml-1 underline decoration-indigo-100 decoration-2 underline-offset-4">Chief Complaint</label>
-                    <p className="font-bold text-gray-800 flex items-center gap-2.5 text-sm">
-                        <Stethoscope size={18} className="text-indigo-300" />
+            <div className="space-y-4">
+                <div className="bg-white p-4 rounded-2xl border border-indigo-100/70">
+                    <label className="text-[10px] font-bold text-indigo-500 uppercase tracking-widest mb-1.5 block">
+                        Chief Complaint
+                    </label>
+                    <p className="font-bold text-text-primary flex items-center gap-2 text-sm">
+                        <Stethoscope size={16} className="text-indigo-400 shrink-0" />
                         {analysis.chiefComplaint}
                     </p>
                 </div>
 
                 <div>
-                    <label className="text-[10px] font-bold text-indigo-400 uppercase tracking-widest mb-2.5 block ml-1">Clinical Markers</label>
-                    <div className="flex flex-wrap gap-2">
+                    <label className="text-[10px] font-bold text-indigo-500 uppercase tracking-widest mb-2 block ml-1">
+                        Detected Clinical Markers
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
                         {analysis.detectedSymptoms.length > 0 ? (
                             analysis.detectedSymptoms.map((sym, idx) => (
-                                <span key={idx} className="bg-white border border-indigo-50 text-indigo-600 text-[10px] font-bold px-2.5 py-1.5 rounded-xl shadow-sm">
+                                <span
+                                    key={idx}
+                                    className="bg-white border border-indigo-100 text-indigo-700 text-xs font-semibold px-3 py-1 rounded-full shadow-xs"
+                                >
                                     {sym}
                                 </span>
                             ))
                         ) : (
-                            <span className="text-gray-400 text-xs italic ml-1">Awaiting more clinical data...</span>
+                            <span className="text-text-secondary text-xs italic ml-1">
+                                Awaiting more clinical data...
+                            </span>
                         )}
                     </div>
                 </div>
 
-                <div className="bg-white rounded-2xl p-4 border border-indigo-50 shadow-inner">
-                    <label className="text-[10px] font-black text-indigo-900 uppercase tracking-widest mb-3 block flex items-center gap-2">
-                        <Activity size={14} className="text-indigo-600" />
-                        Medlud AI Advice
+                <div className="bg-white rounded-2xl p-4 border border-indigo-100/80">
+                    <label className="text-[10px] font-extrabold text-indigo-900 uppercase tracking-widest mb-3 flex items-center gap-1.5">
+                        <Activity size={13} className="text-indigo-600" />
+                        AI Clinical Recommendations
                     </label>
-                    <ul className="space-y-2.5">
+                    <ul className="space-y-2">
                         {analysis.suggestedActions.map((action, idx) => (
-                            <li key={idx} className="text-xs text-gray-700 font-medium flex items-start gap-3">
-                                <CheckCircle2 size={12} className="text-emerald-500 mt-0.5 shrink-0" />
-                                {action}
+                            <li key={idx} className="text-xs sm:text-sm text-text-secondary font-medium flex items-start gap-2.5 leading-relaxed">
+                                <CheckCircle2 size={14} className="text-emerald-500 mt-0.5 shrink-0" />
+                                <span>{action}</span>
                             </li>
                         ))}
                     </ul>
                 </div>
             </div>
 
-            <div className="mt-5 pt-3 border-t border-indigo-50 flex items-center justify-center gap-1.5">
-                <Sparkles size={10} className="text-indigo-300" />
-                <p className="text-[9px] font-bold text-indigo-300 uppercase tracking-widest">
-                    Medlud AI monitoring active
+            <div className="mt-4 pt-3 border-t border-indigo-100/70 flex items-center justify-center gap-1.5">
+                <Sparkles size={11} className="text-indigo-400" />
+                <p className="text-[10px] font-semibold text-indigo-400 uppercase tracking-wider">
+                    Decision support only — clinician judgment applies
                 </p>
             </div>
         </div>

@@ -28,8 +28,17 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
     
     const agora = useAgora(agoraDetails?.appId || null);
 
-    const isStaff = userRole && ['doctor', 'nurse', 'admin', 'partner', 'mental-health', 'nurse-assistant'].includes(userRole);
-    const returnUrl = isStaff ? '/saas/dashboard/telemedicine' : '/dashboard/telemedicine';
+    const isStaff = userRole && ['doctor', 'nurse', 'midwife', 'admin', 'partner', 'mental-health', 'nurse-assistant'].includes(userRole);
+    const hasFacilityStaff = Boolean(currentUser?.facility_staff);
+    const returnUrl = hasFacilityStaff
+        ? '/saas/dashboard/telemedicine'
+        : userRole === 'doctor'
+        ? '/dashboard/doctor'
+        : userRole === 'nurse' || userRole === 'midwife'
+        ? '/dashboard/nurse'
+        : isStaff
+        ? '/dashboard/staff'
+        : '/dashboard';
 
     useEffect(() => {
         const fetchConsultationAndRole = async () => {
