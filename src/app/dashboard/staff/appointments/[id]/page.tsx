@@ -555,8 +555,8 @@ export default function CaseReviewPage() {
                             </div>
                         </div>
 
-                        {/* Consultation Chat (Chat only) or Call Session & Transcript (Video/Audio) */}
-                        {['video', 'audio', 'call'].includes((appointment.type || '').toLowerCase()) ? (
+                        {/* Consultation Chat (Chat only) or Call Session & Transcript (Video/Audio/Voice) */}
+                        {['video', 'audio', 'voice', 'call'].includes((appointment.type || '').toLowerCase()) ? (
                             <div className="bg-white p-6 rounded-xl border border-gray-100 shadow-sm space-y-4">
                                 <div className="flex items-center justify-between">
                                     <h3 className="text-base font-bold text-gray-900">

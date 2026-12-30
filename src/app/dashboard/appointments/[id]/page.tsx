@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { ArrowLeft, User, MessageSquare, Send, Loader2, Clock, Activity, FileText, AlertCircle, ShieldCheck, Stethoscope, Save, CheckCircle, Image as ImageIcon, Hospital, Phone, Video, Calendar } from 'lucide-react';
+import { ArrowLeft, User, MessageSquare, Send, Loader2, Clock, Activity, FileText, AlertCircle, ShieldCheck, Stethoscope, CheckCircle, Image as ImageIcon, Hospital, Phone, Video, Calendar, Sparkles, Pill, FlaskConical } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { PrescriptionCard } from '@/components/appointments/PrescriptionCard';
 import { UploadResultModal } from '@/components/appointments/UploadResultModal';
@@ -225,9 +225,10 @@ export default function AppointmentDetailsPage() {
             if (rxError) console.error('Prescriptions error:', JSON.stringify(rxError, null, 2));
             setPrescriptions(rxData as any || []);
 
-            // Fetch Referral Requests for this appointment
+            // Fetch Referral Requests, Uploaded Results & Call Summary for this appointment
             fetchReferrals(id);
             fetchUploadedResults(id);
+            fetchCallSummary(id);
 
         } catch (error: any) {
             console.error('Error fetching appointment (catch):', JSON.stringify(error, null, 2));
@@ -238,7 +239,21 @@ export default function AppointmentDetailsPage() {
 
     const [referrals, setReferrals] = useState<any[]>([]);
     const [uploadedResults, setUploadedResults] = useState<any[]>([]);
+    const [callSummary, setCallSummary] = useState<any>(null);
     const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
+
+    const fetchCallSummary = async (aptId: string) => {
+        try {
+            const { data } = await (supabase as any)
+                .from('telemedicine_calls')
+                .select('id, provider_notes, ai_summary, status, created_at')
+                .eq('id', aptId)
+                .maybeSingle();
+            setCallSummary(data || null);
+        } catch (err) {
+            console.warn('Could not load telemedicine call summary:', err);
+        }
+    };
 
     const fetchUploadedResults = async (aptId: string) => {
         try {
@@ -387,12 +402,16 @@ export default function AppointmentDetailsPage() {
         switch ((status || '').toUpperCase()) {
             case 'AWAITING_PAYMENT': return 'bg-amber-100 text-amber-800 border-amber-200';
             case 'CONFIRMED': return 'bg-emerald-100 text-emerald-800 border-emerald-200';
+            case 'ACTIVE': return 'bg-sky-100 text-sky-800 border-sky-200';
             case 'PENDING': return 'bg-yellow-100 text-yellow-700 border-yellow-200';
             case 'RESPONDED': return 'bg-blue-100 text-blue-700 border-blue-200';
             case 'COMPLETED': return 'bg-green-100 text-green-700 border-green-200';
             default: return 'bg-gray-100 text-gray-700 border-gray-200';
         }
     };
+
+    const formatStatusLabel = (status: string) =>
+        (status || 'PENDING').replace(/_/g, ' ').toUpperCase();
 
     const getDoctorName = () => {
         if (appointment?.doctor) {
@@ -441,6 +460,22 @@ export default function AppointmentDetailsPage() {
     );
 
     const isWaiting = !appointment.doctor_id;
+    const consultationType = (appointment.type || '').toLowerCase();
+    const isChatConsultation = consultationType === 'chat';
+    const isVideoCall = consultationType === 'video';
+    const isAudioCall = consultationType === 'audio' || consultationType === 'voice';
+
+    let parsedAiSummary: any = null;
+    if (callSummary?.ai_summary) {
+        try {
+            parsedAiSummary = typeof callSummary.ai_summary === 'string'
+                ? JSON.parse(callSummary.ai_summary)
+                : callSummary.ai_summary;
+        } catch {
+            parsedAiSummary = null;
+        }
+    }
+    const doctorNotesText = callSummary?.provider_notes || appointment.doctor_response || null;
 
     return (
         <div className="min-h-screen bg-gray-50/50 pb-20 animate-in fade-in duration-500">
@@ -457,12 +492,12 @@ export default function AppointmentDetailsPage() {
                     </Link>
                     <div className="flex items-center gap-2">
                         {appointment.status === 'PENDING' && appointment.doctor_id ? (
-                            <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded border bg-blue-100 text-blue-700 border-blue-200">
+                            <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full border bg-blue-100 text-blue-700 border-blue-200">
                                 CONNECTED
                             </span>
                         ) : (
-                            <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded border ${getStatusColor(appointment.status || '')}`}>
-                                {appointment.status}
+                            <span className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full border ${getStatusColor(appointment.status || '')}`}>
+                                {formatStatusLabel(appointment.status || '')}
                             </span>
                         )}
                     </div>
@@ -660,14 +695,155 @@ export default function AppointmentDetailsPage() {
                             </div>
                         </div>
 
-                        {/* Conversation & Doctor Response */}
+                        {/* Consultation Outcome: Call Summary for Video/Audio OR Chat Box for Chat Consultations */}
+                        {!isChatConsultation ? (
+                            <div className="space-y-5">
+                                {/* Call Type & Status Pill Row */}
+                                <div className="bg-white rounded-2xl border border-border shadow-sm p-5 flex flex-wrap items-center justify-between gap-3">
+                                    <div className="flex items-center gap-3">
+                                        <div className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
+                                            isVideoCall ? 'bg-sky-50 text-sky-700' : 'bg-emerald-50 text-emerald-700'
+                                        }`}>
+                                            {isVideoCall ? <Video size={20} /> : <Phone size={20} />}
+                                        </div>
+                                        <div>
+                                            <h2 className="font-bold text-text-primary text-sm sm:text-base">
+                                                {isVideoCall ? 'Video Call Consultation' : isAudioCall ? 'Audio Call Consultation' : 'Consultation Summary'}
+                                            </h2>
+                                            <p className="text-xs text-text-secondary">
+                                                {(appointment.date ? new Date(appointment.date).toLocaleString() : 'Schedule pending')}
+                                                {(appointment as any).duration_minutes ? ` • ${(appointment as any).duration_minutes} mins` : ''}
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <span className={`px-3 py-1 rounded-full text-xs font-semibold border ${
+                                        (appointment.status || '').toLowerCase() === 'completed'
+                                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                            : 'bg-sky-50 text-sky-700 border-sky-200'
+                                    }`}>
+                                        {(appointment.status || '').toLowerCase() === 'completed' ? 'Call Completed' : 'Call Session'}
+                                    </span>
+                                </div>
+
+                                {/* AI Call Summary */}
+                                <div className="bg-gradient-to-br from-indigo-50/50 via-white to-white rounded-2xl border border-indigo-100 shadow-sm p-5 sm:p-6 space-y-4">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <h3 className="font-bold text-indigo-950 text-sm sm:text-base flex items-center gap-2">
+                                            <span className="p-1.5 rounded-lg bg-indigo-100 text-indigo-600">
+                                                <Sparkles size={15} />
+                                            </span>
+                                            AI Call Overview
+                                        </h3>
+                                        <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-600 border border-indigo-100">
+                                            Summary
+                                        </span>
+                                    </div>
+
+                                    {parsedAiSummary && typeof parsedAiSummary === 'object' ? (
+                                        <div className="space-y-3 text-sm">
+                                            {parsedAiSummary.case_summary && (
+                                                <div className="bg-white rounded-xl p-3.5 border border-indigo-100/70">
+                                                    <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-500 mb-1">Case Summary</p>
+                                                    <p className="text-text-primary leading-relaxed">{parsedAiSummary.case_summary}</p>
+                                                </div>
+                                            )}
+                                            {parsedAiSummary.possible_diagnosis && (
+                                                <div className="bg-white rounded-xl p-3.5 border border-indigo-100/70">
+                                                    <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-500 mb-1">Possible Diagnosis</p>
+                                                    <p className="text-text-primary leading-relaxed">{parsedAiSummary.possible_diagnosis}</p>
+                                                </div>
+                                            )}
+                                            {parsedAiSummary.consultation_description && (
+                                                <div className="bg-white rounded-xl p-3.5 border border-indigo-100/70">
+                                                    <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-500 mb-1">Consultation Details</p>
+                                                    <p className="text-text-secondary leading-relaxed">{parsedAiSummary.consultation_description}</p>
+                                                </div>
+                                            )}
+                                        </div>
+                                    ) : callSummary?.ai_summary ? (
+                                        <p className="text-sm text-text-secondary leading-relaxed bg-white rounded-xl p-4 border border-indigo-100/70">
+                                            {callSummary.ai_summary}
+                                        </p>
+                                    ) : (
+                                        <p className="text-sm text-text-secondary bg-white/80 rounded-xl p-4 border border-dashed border-indigo-100">
+                                            The AI summary for this call will appear here once your session ends and is processed.
+                                        </p>
+                                    )}
+                                </div>
+
+                                {/* Doctor's Notes */}
+                                <div className="bg-white rounded-2xl border border-border shadow-sm p-5 sm:p-6 space-y-3">
+                                    <h3 className="font-bold text-text-primary text-sm sm:text-base flex items-center gap-2">
+                                        <span className="p-1.5 rounded-lg bg-emerald-50 text-primary">
+                                            <Activity size={15} />
+                                        </span>
+                                        Doctor&apos;s Notes
+                                    </h3>
+                                    {doctorNotesText ? (
+                                        <p className="text-sm text-text-secondary leading-relaxed whitespace-pre-wrap bg-gray-50 rounded-xl p-4 border border-border/70">
+                                            {doctorNotesText}
+                                        </p>
+                                    ) : (
+                                        <p className="text-sm text-text-secondary bg-gray-50/70 rounded-xl p-4 border border-dashed border-border">
+                                            No clinical notes added yet. Your provider will post their notes here after the call.
+                                        </p>
+                                    )}
+                                </div>
+
+                                {/* Prescriptions (Main Column for Calls) */}
+                                {prescriptions.length > 0 ? (
+                                    <PrescriptionCard
+                                        id={prescriptions[0]?.id}
+                                        doctorName={getDoctorName()}
+                                        date={prescriptions[0]?.created_at || appointment.date || ''}
+                                        items={prescriptions.map((p) => ({
+                                            medicine: p.medication,
+                                            dosage: p.dosage,
+                                            frequency: p.frequency,
+                                            duration: p.duration,
+                                        }))}
+                                    />
+                                ) : (
+                                    <div className="bg-white rounded-2xl border border-border shadow-sm p-5 flex items-center gap-3">
+                                        <div className="w-10 h-10 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
+                                            <Pill size={18} />
+                                        </div>
+                                        <div>
+                                            <h3 className="text-sm font-bold text-text-primary">Prescriptions</h3>
+                                            <p className="text-xs text-text-secondary">
+                                                Any medications prescribed during or after your call will appear here for download.
+                                            </p>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* Lab Requests placeholder if none active */}
+                                {referrals.length === 0 && uploadedResults.length === 0 && (
+                                    <div className="bg-white rounded-2xl border border-border shadow-sm p-5 flex items-center justify-between gap-3">
+                                        <div className="flex items-center gap-3">
+                                            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
+                                                <FlaskConical size={18} />
+                                            </div>
+                                            <div>
+                                                <h3 className="text-sm font-bold text-text-primary">Lab Requests &amp; Referrals</h3>
+                                                <p className="text-xs text-text-secondary">
+                                                    No lab tests or referrals requested yet.
+                                                </p>
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        ) : (
                         <div className="space-y-4">
                             <div className="flex items-center justify-between px-1">
                                 <div className="flex items-center gap-2">
                                     <div className="w-1.5 h-1.5 rounded-full bg-blue-600" />
                                     <h2 className="font-bold text-gray-900 text-sm">Case Conversation</h2>
                                 </div>
-                                <span className="text-[10px] font-medium text-gray-400 uppercase tracking-widest">{messages.length} Messages</span>
+                                <span className="text-[10px] font-medium text-gray-400 uppercase tracking-widest">
+                                    {messages.length} {messages.length === 1 ? 'Message' : 'Messages'}
+                                </span>
                             </div>
 
                             <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden flex flex-col h-[500px] relative">
@@ -729,6 +905,7 @@ export default function AppointmentDetailsPage() {
                                 </div>
                             </div>
                         </div>
+                        )}
                     </div>
 
                     {/* Right Column: Case Summary & Doctor Info */}
@@ -855,8 +1032,8 @@ export default function AppointmentDetailsPage() {
                             </div>
                         )}
 
-                        {/* Prescriptions - MOVED HERE */}
-                        {prescriptions.length > 0 && (
+                        {/* Prescriptions in sidebar only for chat consultations (calls show it prominently in main column) */}
+                        {isChatConsultation && prescriptions.length > 0 && (
                             <div className="animate-in slide-in-from-right-4 duration-500">
                                 <PrescriptionCard
                                     id={prescriptions[0]?.id}
@@ -873,8 +1050,8 @@ export default function AppointmentDetailsPage() {
                         )}
 
 
-                        {/* Consultation Note */}
-                        {!isWaiting && appointment.doctor_response && (
+                        {/* Consultation Note in sidebar only for chat consultations */}
+                        {isChatConsultation && !isWaiting && appointment.doctor_response && (
                             <div className="bg-blue-50/50 rounded-2xl border border-blue-100 p-5 space-y-3">
                                 <h4 className="text-xs font-bold text-blue-900 uppercase tracking-wider flex items-center gap-2">
                                     <Activity size={14} /> Doctor's Summary
@@ -892,7 +1069,7 @@ export default function AppointmentDetailsPage() {
             <UploadResultModal
                 isOpen={isUploadModalOpen}
                 onClose={() => setIsUploadModalOpen(false)}
-                patientId={userRef.current!}
+                patientId={userRef.current || ''}
                 appointmentId={appointment.id}
                 onSuccess={() => {
                     fetchReferrals(appointment.id);
