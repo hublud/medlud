@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
-import { supabaseAdmin } from '@/lib/supabase';
+import { supabaseAdmin, supabase } from '@/lib/supabase';
+import { resend } from '@/lib/resend';
 import { broadcastNewConsultation, notifyAppointmentConfirmed } from '@/lib/notifications';
+
+const FROM_EMAIL = process.env.RESEND_FROM_EMAIL || 'Medlud <onboarding@resend.dev>';
 
 export async function POST(req: Request) {
     try {
@@ -10,14 +13,25 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: 'Payment reference is required' }, { status: 400 });
         }
 
-        const secret = process.env.FLUTTERWAVE_SECRET_KEY;
+        const { data: paySetting } = await (supabase as any)
+            .from('platform_settings')
+            .select('value')
+            .eq('key', 'paystack_mode')
+            .maybeSingle();
+        const paystackMode = paySetting?.value === 'live' ? 'live' : 'test';
+
+        const secret =
+            paystackMode === 'live'
+                ? process.env.PAYSTACK_SECRET_KEY_LIVE || process.env.PAYSTACK_LIVE_SECRET_KEY || process.env.PAYSTACK_SECRET_KEY
+                : process.env.PAYSTACK_SECRET_KEY_TEST || process.env.PAYSTACK_TEST_SECRET_KEY || process.env.PAYSTACK_SECRET_KEY;
+
         if (!secret) {
-            return NextResponse.json({ error: 'Payment gateway not configured' }, { status: 500 });
+            return NextResponse.json({ error: 'Paystack payment gateway not configured' }, { status: 500 });
         }
 
-        // Verify with Flutterwave using tx_ref
+        // Verify with Paystack
         const response = await fetch(
-            `https://api.flutterwave.com/v3/transactions/verify_by_reference?tx_ref=${encodeURIComponent(reference)}`,
+            `https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`,
             {
                 headers: { Authorization: `Bearer ${secret}` },
             }
@@ -25,7 +39,7 @@ export async function POST(req: Request) {
 
         const data = await response.json();
 
-        if (data.status !== 'success' || data.data?.status !== 'successful') {
+        if (!data.status || data.data?.status !== 'success') {
             return NextResponse.json(
                 { error: 'Payment not successful', status: data.data?.status },
                 { status: 400 }
