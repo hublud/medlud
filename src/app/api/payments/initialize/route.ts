@@ -74,7 +74,7 @@ export async function POST(req: Request) {
 
             let durationMinutes = Number(metadata?.duration_minutes) || 20;
             if (appointment.service_id) {
-                const { data: svc } = await (supabaseAdmin as any)
+                const { data: svc } = await (dbClient as any)
                     .from('provider_services')
                     .select('duration_minutes')
                     .eq('id', appointment.service_id)
