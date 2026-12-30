@@ -28,8 +28,8 @@ export async function POST(req: Request) {
 
         const secret =
             paystackMode === 'live'
-                ? process.env.PAYSTACK_LIVE_SECRET_KEY || process.env.PAYSTACK_SECRET_KEY
-                : process.env.PAYSTACK_TEST_SECRET_KEY || process.env.PAYSTACK_SECRET_KEY;
+                ? process.env.PAYSTACK_SECRET_KEY_LIVE || process.env.PAYSTACK_LIVE_SECRET_KEY || process.env.PAYSTACK_SECRET_KEY
+                : process.env.PAYSTACK_SECRET_KEY_TEST || process.env.PAYSTACK_TEST_SECRET_KEY || process.env.PAYSTACK_SECRET_KEY;
 
         if (!secret) {
             return NextResponse.json({ error: 'Paystack payment gateway not configured' }, { status: 500 });
