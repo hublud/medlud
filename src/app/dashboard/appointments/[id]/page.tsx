@@ -118,8 +118,6 @@ const getExpirationStatus = () => {
     
     return null;
 };
-        scrollToBottom();
-    }, [messages]);
 
     // Auto-verify Flutterwave payment when returning from checkout
     useEffect(() => {
