@@ -108,51 +108,9 @@ export const TelemedicineSettings = () => {
                     </div>
                 </div>
 
-                {/* Session Limits */}
+                {/* Paystack Environment */}
                 <div className="space-y-6 pt-6 md:pt-0 md:pl-8">
-                    <h3 className="font-bold text-gray-900 flex items-center gap-2 mb-4">
-                        <AlertCircle size={18} className="text-amber-500" />
-                        Session Limits
-                    </h3>
-
                     <div>
-                        <label className="block text-sm font-semibold text-gray-700 mb-1 flex items-center gap-1.5">
-                            <MessageSquare size={14} className="text-gray-400" /> Patient Chat Messages Limit
-                        </label>
-                        <input
-                            type="number"
-                            value={settings.chat_message_limit}
-                            onChange={(e) => setSettings({ ...settings, chat_message_limit: e.target.value })}
-                            className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
-                        />
-                        <p className="text-xs text-gray-500 mt-1">Number of messages a patient can send before chat expires.</p>
-                    </div>
-
-                    <div>
-                        <label className="block text-sm font-semibold text-gray-700 mb-1 flex items-center gap-1.5">
-                            <Clock size={14} className="text-gray-400" /> Chat Session Duration (Minutes)
-                        </label>
-                        <input
-                            type="number"
-                            value={settings.chat_session_duration_minutes}
-                            onChange={(e) => setSettings({ ...settings, chat_session_duration_minutes: e.target.value })}
-                            className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
-                        />
-                    </div>
-
-                    <div>
-                        <label className="block text-sm font-semibold text-gray-700 mb-1 flex items-center gap-1.5">
-                            <Clock size={14} className="text-gray-400" /> Video Session Duration (Minutes)
-                        </label>
-                        <input
-                            type="number"
-                            value={settings.video_session_duration_minutes}
-                            onChange={(e) => setSettings({ ...settings, video_session_duration_minutes: e.target.value })}
-                            className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
-                        />
-                    </div>
-
-                    <div className="pt-4 border-t border-gray-100">
                         <label className="block text-sm font-semibold text-gray-700 mb-2">Paystack Environment Mode</label>
                         <div className="flex gap-2">
                             {(['test', 'live'] as const).map((mode) => (
