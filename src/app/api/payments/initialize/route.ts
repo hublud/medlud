@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { supabaseAdmin } from '@/lib/supabase';
+import { createClient } from '@supabase/supabase-js';
+import { supabase } from '@/lib/supabase';
 import { getAuthenticatedUser } from '@/lib/auth-server';
 
 function getSafeRedirectUrl(appUrl: string, redirectPath?: string | null, fallback = '/dashboard/wallet?payment=success') {
@@ -39,7 +40,16 @@ export async function POST(req: Request) {
                 return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
             }
 
-            const { data: appointment, error: aptErr } = await (supabaseAdmin as any)
+            const authHeader = req.headers.get('authorization');
+            const dbClient = authHeader
+                ? createClient(
+                      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+                      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+                      { global: { headers: { Authorization: authHeader } } }
+                  )
+                : supabase;
+
+            const { data: appointment, error: aptErr } = await (dbClient as any)
                 .from('appointments')
                 .select('id, user_id, doctor_id, service_id, agreed_price_ngn, payment_status, status')
                 .eq('id', metadata.appointment_id)
