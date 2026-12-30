@@ -520,23 +520,16 @@ const getExpirationStatus = () => {
 
                 {/* Header Navigation */}
                 <div className="flex items-center justify-between">
-                    {/* Determine role-based navigation target */}
-                    let backUrl = '/dashboard/appointments';
-                    if (appointment?.doctor_id) {
-                        // User is viewing a case assigned to a doctor/nurse/midwife
-                        const role = (appointment.doctor as any)?.role || '';
-                        if (role === 'doctor' || !role) {
-                            backUrl = '/dashboard/doctor';
-                        } else if (role === 'nurse' || role === 'nurse-assistant' || role === 'midwife') {
-                            backUrl = '/dashboard/nurse';
-                        }
-                    } else if (appointment?.user_id) {
-                        // Patient viewing their own case
-                        backUrl = '/dashboard/patient';
-                    }
-
                     <Link
-                        href={backUrl}
+                        href={
+                            appointment?.doctor_id
+                                ? ['nurse', 'nurse-assistant', 'midwife'].includes((appointment.doctor as any)?.role || '')
+                                    ? '/dashboard/nurse'
+                                    : '/dashboard/doctor'
+                                : appointment?.user_id
+                                ? '/dashboard/patient'
+                                : '/dashboard/appointments'
+                        }
                         className="inline-flex items-center text-sm font-medium text-gray-500 hover:text-primary transition-colors group"
                     >
                         <ArrowLeft size={16} className="mr-1 group-hover:-translate-x-1 transition-transform" />
