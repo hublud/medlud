@@ -18,9 +18,9 @@ export async function POST(req: Request) {
         const normalizedPurpose =
             purpose === 'consultation' ? 'appointment_payment' : (purpose || 'wallet_funding');
 
-        const secret = process.env.FLUTTERWAVE_SECRET_KEY;
+        const secret = process.env.PAYSTACK_SECRET_KEY;
         if (!secret) {
-            return NextResponse.json({ error: 'Payment gateway not configured' }, { status: 500 });
+            return NextResponse.json({ error: 'Paystack payment gateway not configured' }, { status: 500 });
         }
 
         const appUrl = (process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000').replace(/\/$/, '');
@@ -101,40 +101,33 @@ export async function POST(req: Request) {
         // Generate a unique transaction reference
         const reference = `medlud_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
 
-        const response = await fetch('https://api.flutterwave.com/v3/payments', {
+        const response = await fetch('https://api.paystack.co/transaction/initialize', {
             method: 'POST',
             headers: {
                 Authorization: `Bearer ${secret}`,
                 'Content-Type': 'application/json',
             },
             body: JSON.stringify({
-                tx_ref: reference,
-                amount: finalAmount,
+                reference,
+                email: finalEmail,
+                amount: Math.round(finalAmount * 100), // Paystack expects kobo
                 currency: 'NGN',
-                redirect_url: redirectUrl,
-                customer: {
-                    email: finalEmail,
-                },
-                meta: finalMeta,
-                customizations: {
-                    title: 'Medlud Payment',
-                    description: normalizedPurpose === 'wallet_funding' ? 'Wallet Top-Up' : 'Consultation Payment',
-                    logo: `${appUrl}/medlud-logo.png`,
-                },
+                callback_url: redirectUrl,
+                metadata: finalMeta,
             }),
         });
 
         const data = await response.json();
 
-        if (data.status !== 'success') {
-            return NextResponse.json({ error: data.message || 'Flutterwave initialization failed' }, { status: 400 });
+        if (!data.status) {
+            return NextResponse.json({ error: data.message || 'Paystack initialization failed' }, { status: 400 });
         }
 
         return NextResponse.json({
-            authorization_url: data.data.link,
-            link: data.data.link,
-            reference,
-            access_code: reference,
+            authorization_url: data.data.authorization_url,
+            link: data.data.authorization_url,
+            reference: data.data.reference,
+            access_code: data.data.access_code,
         });
 
     } catch (error: any) {
