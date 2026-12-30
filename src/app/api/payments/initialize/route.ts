@@ -35,7 +35,12 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: 'Paystack payment gateway not configured' }, { status: 500 });
         }
 
-        const appUrl = (process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000').replace(/\/$/, '');
+        const reqOrigin =
+            req.headers.get('origin') ||
+            (req.headers.get('x-forwarded-host')
+                ? `${req.headers.get('x-forwarded-proto') || 'https'}://${req.headers.get('x-forwarded-host')}`
+                : null);
+        const appUrl = (process.env.NEXT_PUBLIC_APP_URL || reqOrigin || 'http://localhost:3000').replace(/\/$/, '');
         let finalAmount = Number(amount);
         let finalEmail = email || auth.user?.email || '';
         let finalUserId = auth.user?.id || metadata?.user_id || null;
