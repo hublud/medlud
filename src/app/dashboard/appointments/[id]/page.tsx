@@ -11,6 +11,7 @@ import { ChatMessage, Appointment, Prescription } from '@/types/appointment';
 import { ChatBubble } from '@/components/shared/ChatBubble';
 import { supabase } from '@/lib/supabase';
 import { notifyNewResponse } from '@/lib/notifications';
+import { formatAppointmentDateTime } from '@/utils/dateUtils';
 
 export default function AppointmentDetailsPage() {
     const params = useParams();
@@ -119,15 +120,15 @@ const getExpirationStatus = () => {
     return null;
 };
 
-    // Auto-verify Flutterwave payment when returning from checkout
+    // Auto-verify Paystack payment when returning from checkout
     useEffect(() => {
         if (typeof window === 'undefined' || !params.id || verifiedRef.current) return;
         const urlParams = new URLSearchParams(window.location.search);
-        const txRef = urlParams.get('tx_ref') || urlParams.get('reference');
+        const txRef = urlParams.get('tx_ref') || urlParams.get('reference') || urlParams.get('trxref');
         const paymentFlag = urlParams.get('payment');
         const flwStatus = urlParams.get('status');
 
-        if (!txRef || (paymentFlag !== 'verify' && flwStatus !== 'successful')) return;
+        if (!txRef || (paymentFlag !== 'verify' && flwStatus !== 'successful' && !urlParams.has('trxref') && !urlParams.has('reference'))) return;
 
         verifiedRef.current = true;
         setVerifyingPayment(true);
@@ -563,7 +564,7 @@ const getExpirationStatus = () => {
                         {!verifyingPayment && paymentBanner?.type === 'success' && <CheckCircle size={18} className="shrink-0" />}
                         {!verifyingPayment && paymentBanner?.type === 'error' && <AlertCircle size={18} className="shrink-0" />}
                         <span className="font-medium">
-                            {verifyingPayment ? 'Confirming your payment with Flutterwave...' : paymentBanner?.text}
+                            {verifyingPayment ? 'Confirming your payment with Paystack...' : paymentBanner?.text}
                         </span>
                     </div>
                 )}
@@ -599,7 +600,7 @@ const getExpirationStatus = () => {
                             </div>
                             <p className="text-xs sm:text-sm text-emerald-50">
                                 {getDoctorName()} •{' '}
-                                {appointment.date ? new Date(appointment.date).toLocaleString() : 'Scheduled'}{' '}
+                                {appointment.date ? formatAppointmentDateTime(appointment.date) : 'Scheduled'}{' '}
                                 {(appointment as any).duration_minutes
                                     ? `• ${(appointment as any).duration_minutes} mins`
                                     : ''}
@@ -756,7 +757,7 @@ const getExpirationStatus = () => {
                                                 {isVideoCall ? 'Video Call Consultation' : isAudioCall ? 'Audio Call Consultation' : 'Consultation Summary'}
                                             </h2>
                                             <p className="text-xs text-text-secondary">
-                                                {(appointment.date ? new Date(appointment.date).toLocaleString() : 'Schedule pending')}
+                                                {(appointment.date ? formatAppointmentDateTime(appointment.date) : 'Schedule pending')}
                                                 {(appointment as any).duration_minutes ? ` • ${(appointment as any).duration_minutes} mins` : ''}
                                             </p>
                                         </div>

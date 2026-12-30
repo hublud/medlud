@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { Button } from '@/components/ui/Button';
+import { formatAppointmentDateTime } from '@/utils/dateUtils';
 import {
   Search,
   Calendar,
@@ -53,7 +54,7 @@ export default function PatientConsultationsPage() {
     };
     appointments.forEach((a) => {
       const st = (a.status || '').toLowerCase();
-      if (['confirmed', 'scheduled', 'in_progress'].includes(st)) counts.Upcoming += 1;
+      if (['confirmed', 'scheduled', 'in_progress', 'active'].includes(st)) counts.Upcoming += 1;
       if (st === 'completed') counts.Completed += 1;
       if (['pending', 'awaiting_payment'].includes(st)) counts.Pending += 1;
       if (['cancelled', 'refunded'].includes(st)) counts.Cancelled += 1;
@@ -63,7 +64,7 @@ export default function PatientConsultationsPage() {
 
   const filtered = appointments.filter((a) => {
     const st = (a.status || '').toLowerCase();
-    if (tab === 'Upcoming' && !['confirmed', 'scheduled', 'in_progress'].includes(st)) return false;
+    if (tab === 'Upcoming' && !['confirmed', 'scheduled', 'in_progress', 'active'].includes(st)) return false;
     if (tab === 'Completed' && st !== 'completed') return false;
     if (tab === 'Pending' && !['pending', 'awaiting_payment'].includes(st)) return false;
     if (tab === 'Cancelled' && !['cancelled', 'refunded'].includes(st)) return false;
@@ -211,22 +212,36 @@ export default function PatientConsultationsPage() {
                     </div>
                     <div className="text-xs text-text-secondary flex flex-wrap items-center gap-x-2.5 gap-y-1 mt-1">
                       <span className="inline-flex items-center gap-1">
-                        <Clock size={12} /> {apt.date ? new Date(apt.date).toLocaleString() : 'Date TBD'}
+                        <Clock size={12} /> {apt.date ? formatAppointmentDateTime(apt.date) : 'Date TBD'}
                       </span>
                       <span className="capitalize font-medium">• {apt.type || 'Consultation'}</span>
                     </div>
                   </div>
                 </div>
 
-                <Link href={`/dashboard/appointments/${apt.id}`} className="shrink-0">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="w-full sm:w-auto rounded-xl flex items-center justify-center gap-1"
-                  >
-                    View Details <ChevronRight size={14} />
-                  </Button>
-                </Link>
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+                  {['confirmed', 'scheduled', 'in_progress', 'active'].includes((apt.status || '').toLowerCase()) &&
+                    (apt.payment_status || '').toLowerCase() !== 'unpaid' && (
+                      <Link href={`/dashboard/telemedicine/session/${apt.id}`} className="shrink-0">
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          className="w-full sm:w-auto rounded-xl flex items-center justify-center gap-1"
+                        >
+                          Join Session
+                        </Button>
+                      </Link>
+                    )}
+                  <Link href={`/dashboard/appointments/${apt.id}`} className="shrink-0">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="w-full sm:w-auto rounded-xl flex items-center justify-center gap-1"
+                    >
+                      View Details <ChevronRight size={14} />
+                    </Button>
+                  </Link>
+                </div>
               </div>
             );
           })}

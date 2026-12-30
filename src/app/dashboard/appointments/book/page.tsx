@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { Button } from '@/components/ui/Button';
+import { toDateTimeLocalMin } from '@/utils/dateUtils';
 import {
   ShieldCheck,
   Calendar,
@@ -190,10 +191,14 @@ function BookConsultationContent() {
             <input
               type="datetime-local"
               required
+              min={toDateTimeLocalMin()}
               value={date}
               onChange={(e) => setDate(e.target.value)}
               className="w-full px-4 py-3 rounded-xl border border-border bg-gray-50/60 focus:bg-white text-sm focus:outline-none focus:ring-2 focus:ring-primary/25 transition-all"
             />
+            <p className="text-xs text-text-secondary mt-1.5">
+              Times are displayed in West Africa Time (WAT / GMT+1).
+            </p>
           </div>
 
           <div>

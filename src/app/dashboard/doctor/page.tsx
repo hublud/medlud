@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { Button } from '@/components/ui/Button';
+import { formatAppointmentDateTime } from '@/utils/dateUtils';
 import {
   Calendar,
   Wallet,
@@ -74,7 +75,7 @@ export default function DoctorDashboardOverviewPage() {
   }, [user, router]);
 
   const queue = appointments.filter((a) =>
-    ['pending', 'confirmed', 'scheduled', 'in_progress', 'awaiting_payment'].includes((a.status || '').toLowerCase())
+    ['pending', 'confirmed', 'scheduled', 'in_progress', 'active', 'awaiting_payment'].includes((a.status || '').toLowerCase())
   );
   const completed = appointments.filter((a) => (a.status || '').toLowerCase() === 'completed');
   const uniquePatients = new Set(appointments.map((a) => a.user_id).filter(Boolean)).size;
@@ -235,7 +236,7 @@ export default function DoctorDashboardOverviewPage() {
                         </div>
                         <div className="text-xs text-text-secondary flex flex-wrap items-center gap-x-2 gap-y-1 mt-1">
                           <span className="inline-flex items-center gap-1">
-                            <Clock size={12} /> {apt.date ? new Date(apt.date).toLocaleString() : 'TBD'}
+                            <Clock size={12} /> {apt.date ? formatAppointmentDateTime(apt.date) : 'TBD'}
                           </span>
                           <span className="capitalize font-medium">• {apt.type || 'Consultation'}</span>
                           {apt.duration_minutes ? <span>• {apt.duration_minutes} mins</span> : null}

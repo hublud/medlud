@@ -27,6 +27,7 @@ import {
   Sparkles,
   ChevronRight,
 } from 'lucide-react';
+import { formatAppointmentDateTime } from '@/utils/dateUtils';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
@@ -61,7 +62,7 @@ export default function PatientDashboardPage() {
         .order('date', { ascending: true });
 
       const all = data || [];
-      const upcomingStatuses = ['pending', 'confirmed', 'scheduled', 'awaiting_payment', 'in_progress'];
+      const upcomingStatuses = ['pending', 'confirmed', 'scheduled', 'awaiting_payment', 'in_progress', 'active'];
       const completedStatuses = ['completed'];
 
       setUpcoming(all.filter((a: any) => upcomingStatuses.includes((a.status || '').toLowerCase())));
@@ -354,7 +355,7 @@ export default function PatientDashboardPage() {
                           </p>
                           {apt.date && (
                             <p className="text-xs text-text-secondary flex items-center gap-1 mt-1.5">
-                              <Clock size={12} className="shrink-0" /> {new Date(apt.date).toLocaleString()}
+                              <Clock size={12} className="shrink-0" /> {formatAppointmentDateTime(apt.date)}
                             </p>
                           )}
                         </div>

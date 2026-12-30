@@ -96,7 +96,7 @@ async function sendMedludEmail({ to, subject, title, body, actionUrl, actionText
     const finalActionUrl = actionUrl?.startsWith('http') ? actionUrl : `${appUrl}${actionUrl}`;
 
     return await resend.emails.send({
-        from: 'Medlud Notifications <notifications@medlud.com>',
+        from: process.env.RESEND_FROM_EMAIL || 'Medlud Notifications <notifications@medlud.com>',
         to,
         subject,
         html: `
@@ -356,7 +356,11 @@ function buildGoogleCalendarUrl({
  * Notify BOTH patient and doctor when a booked appointment's payment is confirmed.
  * Includes doctor/patient names, date & time (WAT), duration, direct workspace/session links, and Google Calendar link.
  */
-export async function notifyAppointmentConfirmed(appointmentId: string, durationMinutes = 20) {
+export async function notifyAppointmentConfirmed(
+    appointmentId: string,
+    durationMinutes = 20,
+    options?: { skipPatientEmail?: boolean }
+) {
     try {
         const { data: apt, error: aptError } = await (supabaseAdmin as any)
             .from('appointments')
@@ -433,7 +437,7 @@ export async function notifyAppointmentConfirmed(appointmentId: string, duration
 
         const jobs: Promise<any>[] = [];
 
-        if (patientEmail) {
+        if (patientEmail && !options?.skipPatientEmail) {
             jobs.push(
                 sendMedludEmail({
                     to: patientEmail,
@@ -508,7 +512,7 @@ export async function notifyAppointmentConfirmed(appointmentId: string, duration
 }
 
 /**
- * Send a 15-minute pre-consultation reminder email to BOTH patient and doctor.
+ * Send a 10–15 minute pre-consultation reminder email to BOTH patient and doctor/nurse.
  */
 export async function notifyUpcomingAppointmentReminder(appointmentId: string) {
     try {
@@ -529,18 +533,58 @@ export async function notifyUpcomingAppointmentReminder(appointmentId: string) {
         const sessionUrl = `${appUrl}/dashboard/telemedicine/session/${appointmentId}`;
         const patientName = (patient as any)?.full_name || 'Patient';
         const rawDocName = (doctor as any)?.full_name || 'Your Provider';
+        const docRole = (doctor as any)?.role || 'doctor';
         const doctorDisplayName =
-            ((doctor as any)?.role || 'doctor') === 'doctor' && !/^dr\.?\s/i.test(rawDocName)
+            docRole === 'doctor' && !/^dr\.?\s/i.test(rawDocName)
                 ? `Dr. ${rawDocName}`
                 : rawDocName;
 
-        const timeFormatted = apt.date
-            ? new Date(apt.date).toLocaleTimeString('en-NG', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                  timeZone: 'Africa/Lagos',
-              }) + ' (WAT)'
-            : 'shortly';
+        const rawType = (apt.type || 'video').toLowerCase();
+        const typeLabel =
+            rawType === 'video'
+                ? 'Video Consultation'
+                : rawType === 'audio' || rawType === 'voice'
+                ? 'Voice Consultation'
+                : 'Chat Consultation';
+        const durationMinutes = Number(apt.duration_minutes) > 0 ? Number(apt.duration_minutes) : 20;
+
+        let dateFormatted = 'Today';
+        let timeFormatted = 'shortly';
+        let minsUntilLabel = 'in ~15 minutes';
+        if (apt.date) {
+            const aptDate = new Date(apt.date);
+            if (!Number.isNaN(aptDate.getTime())) {
+                const diffMins = Math.max(1, Math.round((aptDate.getTime() - Date.now()) / 60000));
+                minsUntilLabel = `in ${diffMins} minute${diffMins === 1 ? '' : 's'}`;
+                try {
+                    dateFormatted = aptDate.toLocaleDateString('en-NG', {
+                        weekday: 'long',
+                        year: 'numeric',
+                        month: 'long',
+                        day: 'numeric',
+                        timeZone: 'Africa/Lagos',
+                    });
+                    timeFormatted =
+                        aptDate.toLocaleTimeString('en-NG', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            timeZone: 'Africa/Lagos',
+                        }) + ' (WAT)';
+                } catch {
+                    dateFormatted = aptDate.toDateString();
+                    timeFormatted = aptDate.toTimeString().slice(0, 5);
+                }
+            }
+        }
+
+        const detailsBox = `
+            <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px; margin: 16px 0;">
+                <p style="margin: 6px 0;"><strong>Consultation Type:</strong> ${typeLabel}</p>
+                <p style="margin: 6px 0;"><strong>Appointment Date:</strong> ${dateFormatted}</p>
+                <p style="margin: 6px 0;"><strong>Appointment Time:</strong> ${timeFormatted}</p>
+                <p style="margin: 6px 0;"><strong>Session Duration:</strong> ${durationMinutes} minutes</p>
+            </div>
+        `;
 
         const jobs: Promise<any>[] = [];
 
@@ -548,11 +592,12 @@ export async function notifyUpcomingAppointmentReminder(appointmentId: string) {
             jobs.push(
                 sendMedludEmail({
                     to: (patient as any).email,
-                    subject: `Reminder: Your consultation with ${doctorDisplayName} starts soon`,
-                    title: 'Your Consultation Starts in ~15 Minutes',
+                    subject: `Reminder: Your consultation with ${doctorDisplayName} starts ${minsUntilLabel}`,
+                    title: `Your Consultation Starts ${minsUntilLabel}`,
                     body: `<p>Hello <strong>${patientName}</strong>,</p>
-                           <p>This is a friendly reminder that your consultation with <strong>${doctorDisplayName}</strong> is scheduled for <strong>${timeFormatted}</strong>.</p>
-                           <p>Click below to enter your timed session room when you're ready.</p>`,
+                           <p>This is a friendly reminder that your consultation with <strong>${doctorDisplayName}</strong> begins <strong>${minsUntilLabel}</strong>.</p>
+                           ${detailsBox}
+                           <p>Your doctor/nurse will start the session at the scheduled time. Click below to wait in the session room and join as soon as it starts.</p>`,
                     actionUrl: sessionUrl,
                     actionText: 'Join Live Session',
                 })
@@ -563,13 +608,14 @@ export async function notifyUpcomingAppointmentReminder(appointmentId: string) {
             jobs.push(
                 sendMedludEmail({
                     to: (doctor as any).email,
-                    subject: `Reminder: Consultation with ${patientName} starts soon`,
-                    title: 'Upcoming Consultation in ~15 Minutes',
+                    subject: `Reminder: Consultation with ${patientName} starts ${minsUntilLabel}`,
+                    title: `Upcoming Consultation ${minsUntilLabel}`,
                     body: `<p>Hello <strong>${doctorDisplayName}</strong>,</p>
-                           <p>Your paid consultation with <strong>${patientName}</strong> is scheduled for <strong>${timeFormatted}</strong>.</p>
-                           <p>Click below to open the live session room or review the patient's case notes.</p>`,
+                           <p>Your paid consultation with <strong>${patientName}</strong> begins <strong>${minsUntilLabel}</strong>.</p>
+                           ${detailsBox}
+                           <p>Click below to open the session room and click <strong>Start Session</strong> when you are ready for the patient to join.</p>`,
                     actionUrl: sessionUrl,
-                    actionText: 'Join Live Session',
+                    actionText: 'Start Session',
                 })
             );
         }

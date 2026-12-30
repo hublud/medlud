@@ -46,47 +46,8 @@ export async function POST(req: Request) {
             );
         }
 
-        // Send branded Medlud Payment & Session Confirmation email
-        const customerEmail = data.data?.customer?.email;
-        const paidNgn = Math.round((Number(data.data?.amount) || 0) / 100);
-        const aptId = data.data?.metadata?.appointment_id;
-        if (customerEmail && aptId && process.env.RESEND_API_KEY) {
-            const joinUrl = `https://medlud.com/dashboard/appointments/${aptId}?payment=verify&trxref=${encodeURIComponent(reference)}&reference=${encodeURIComponent(reference)}`;
-            await resend.emails.send({
-                from: FROM_EMAIL,
-                to: customerEmail,
-                subject: `Payment Confirmed (₦${paidNgn.toLocaleString()}) — Your Medlud Consultation`,
-                html: `
-                  <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #0f172a; line-height: 1.6; border: 1px solid #e5e7eb; border-radius: 12px; overflow: hidden;">
-                    <div style="background-color: #1B8E5A; padding: 24px; color: #ffffff;">
-                      <h2 style="margin: 0; font-size: 22px;">Medlud</h2>
-                      <p style="margin: 4px 0 0; font-size: 12px; color: #D4AF37; font-weight: bold;">Empowering Healthcare Through Intelligence</p>
-                    </div>
-                    <div style="padding: 24px;">
-                      <h3 style="margin-top: 0; color: #0f172a;">Payment &amp; Booking Confirmed</h3>
-                      <p>Your consultation payment has been confirmed. Here are your session details:</p>
-                      <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px; margin: 16px 0;">
-                        <p style="margin: 4px 0;"><strong>Amount Paid:</strong> ₦${paidNgn.toLocaleString()}</p>
-                        <p style="margin: 4px 0;"><strong>Reference:</strong> ${reference}</p>
-                        <p style="margin: 4px 0;"><strong>Session ID:</strong> ${aptId}</p>
-                      </div>
-                      <div style="text-align: center; margin: 28px 0;">
-                        <a href="${joinUrl}" style="background-color: #1B8E5A; color: #ffffff; padding: 14px 28px; text-decoration: none; border-radius: 10px; font-weight: bold; display: inline-block;">
-                          Join Consultation Session
-                        </a>
-                      </div>
-                      <p style="font-size: 12px; color: #64748b;">Thank you for choosing Medlud.</p>
-                    </div>
-                  </div>
-                `,
-            }).catch((e) => console.error('Confirmation email error:', e));
-        }
-                { status: 400 }
-            );
-        }
-
         const txData = data.data;
-        const rawMeta = txData.meta || {};
+        const rawMeta = txData.metadata || txData.meta || {};
 
         const user_id = rawMeta.user_id;
         const rawPurpose = rawMeta.purpose;
@@ -95,7 +56,7 @@ export async function POST(req: Request) {
         const appointment_id = rawMeta.appointment_id;
 
         if (!user_id) {
-            console.error('Payment verify: user_id missing from meta', rawMeta);
+            console.error('Payment verify: user_id missing from metadata', rawMeta);
             return NextResponse.json({ error: 'Cannot identify user from payment metadata' }, { status: 400 });
         }
 
@@ -107,10 +68,17 @@ export async function POST(req: Request) {
             .maybeSingle();
 
         if (existingTx) {
-            return NextResponse.json({ status: 'already_processed', message: 'Payment already applied' });
+            return NextResponse.json({
+                status: 'already_processed',
+                message: 'Payment already applied',
+                purpose,
+                appointment_id,
+                consultation_id,
+            });
         }
 
-        const amountNaira = Number(txData.amount);
+        // Paystack returns amount in kobo — convert to Naira
+        const amountNaira = Number(txData.amount) / 100;
         const currency = (txData.currency || 'NGN').toUpperCase();
 
         if (currency !== 'NGN' || !Number.isFinite(amountNaira) || amountNaira <= 0) {
@@ -244,8 +212,101 @@ export async function POST(req: Request) {
                 reference_id: reference,
             });
 
-            // 5. Email BOTH patient & doctor with date, time, duration, calendar link & direct workspace/session links
-            await notifyAppointmentConfirmed(appointment_id, durationMinutes);
+            // 5. Send branded Medlud Payment & Session Confirmation email to patient
+            const customerEmail = txData?.customer?.email;
+            let sentBrandedPatientEmail = false;
+            if (customerEmail && process.env.RESEND_API_KEY) {
+                const reqOrigin =
+                    req.headers.get('origin') ||
+                    (req.headers.get('x-forwarded-host')
+                        ? `${req.headers.get('x-forwarded-proto') || 'https'}://${req.headers.get('x-forwarded-host')}`
+                        : null);
+                const appUrl = (process.env.NEXT_PUBLIC_APP_URL || reqOrigin || 'https://medlud.com').replace(/\/$/, '');
+                const joinUrl = `${appUrl}/dashboard/telemedicine/session/${appointment_id}`;
+
+                const rawType = (appointment.type || 'video').toLowerCase();
+                const typeLabel =
+                    rawType === 'video'
+                        ? 'Video Consultation'
+                        : rawType === 'audio' || rawType === 'voice'
+                        ? 'Voice Consultation'
+                        : 'Chat Consultation';
+
+                let dateLabel = 'To be confirmed';
+                let timeLabel = 'To be confirmed';
+                if (appointment.date) {
+                    const aptDate = new Date(appointment.date);
+                    if (!Number.isNaN(aptDate.getTime())) {
+                        try {
+                            dateLabel = aptDate.toLocaleDateString('en-NG', {
+                                weekday: 'long',
+                                year: 'numeric',
+                                month: 'long',
+                                day: 'numeric',
+                                timeZone: 'Africa/Lagos',
+                            });
+                            timeLabel =
+                                aptDate.toLocaleTimeString('en-NG', {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                    timeZone: 'Africa/Lagos',
+                                }) + ' (WAT)';
+                        } catch {
+                            dateLabel = aptDate.toDateString();
+                            timeLabel = aptDate.toTimeString().slice(0, 5);
+                        }
+                    }
+                }
+
+                const { error: emailErr } = await resend.emails
+                    .send({
+                        from: FROM_EMAIL,
+                        to: customerEmail,
+                        subject: `Payment Confirmed (₦${Math.round(amountNaira).toLocaleString()}) — Your Medlud ${typeLabel}`,
+                        html: `
+                          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #0f172a; line-height: 1.6; border: 1px solid #e5e7eb; border-radius: 12px; overflow: hidden;">
+                            <div style="background-color: #1B8E5A; padding: 24px; color: #ffffff;">
+                              <h2 style="margin: 0; font-size: 22px;">Medlud</h2>
+                              <p style="margin: 4px 0 0; font-size: 12px; color: #D4AF37; font-weight: bold;">Empowering Healthcare Through Intelligence</p>
+                            </div>
+                            <div style="padding: 24px;">
+                              <h3 style="margin-top: 0; color: #0f172a;">Payment &amp; Booking Confirmed</h3>
+                              <p>Your consultation payment has been confirmed. Here are your session details:</p>
+                              <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px; margin: 16px 0;">
+                                <p style="margin: 6px 0;"><strong>Amount Paid:</strong> ₦${Math.round(amountNaira).toLocaleString()}</p>
+                                <p style="margin: 6px 0;"><strong>Consultation Type:</strong> ${typeLabel}</p>
+                                <p style="margin: 6px 0;"><strong>Appointment Date:</strong> ${dateLabel}</p>
+                                <p style="margin: 6px 0;"><strong>Appointment Time:</strong> ${timeLabel}</p>
+                                <p style="margin: 6px 0;"><strong>Session Duration:</strong> ${durationMinutes} minutes</p>
+                                <p style="margin: 6px 0;"><strong>Payment Reference:</strong> ${reference}</p>
+                              </div>
+                              <div style="text-align: center; margin: 28px 0;">
+                                <a href="${joinUrl}" style="background-color: #1B8E5A; color: #ffffff; padding: 14px 28px; text-decoration: none; border-radius: 10px; font-weight: bold; display: inline-block;">
+                                  Join Consultation Session
+                                </a>
+                              </div>
+                              <p style="font-size: 12px; color: #475569; word-break: break-all;">
+                                Or copy this link to join: <a href="${joinUrl}" style="color: #1B8E5A;">${joinUrl}</a>
+                              </p>
+                              <p style="font-size: 12px; color: #64748b;">Thank you for choosing Medlud.</p>
+                            </div>
+                          </div>
+                        `,
+                    })
+                    .catch((e) => {
+                        console.error('Confirmation email error:', e);
+                        return { error: e };
+                    });
+
+                if (!emailErr) {
+                    sentBrandedPatientEmail = true;
+                }
+            }
+
+            // 6. Notify doctor (and patient as fallback if branded email was not sent)
+            await notifyAppointmentConfirmed(appointment_id, durationMinutes, {
+                skipPatientEmail: sentBrandedPatientEmail,
+            });
 
             return NextResponse.json({
                 status: 'success',
