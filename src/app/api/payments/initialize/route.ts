@@ -19,7 +19,18 @@ export async function POST(req: Request) {
         const normalizedPurpose =
             purpose === 'consultation' ? 'appointment_payment' : (purpose || 'wallet_funding');
 
-        const secret = process.env.PAYSTACK_SECRET_KEY;
+        const { data: paySetting } = await (supabase as any)
+            .from('platform_settings')
+            .select('value')
+            .eq('key', 'paystack_mode')
+            .maybeSingle();
+        const paystackMode = paySetting?.value === 'live' ? 'live' : 'test';
+
+        const secret =
+            paystackMode === 'live'
+                ? process.env.PAYSTACK_LIVE_SECRET_KEY || process.env.PAYSTACK_SECRET_KEY
+                : process.env.PAYSTACK_TEST_SECRET_KEY || process.env.PAYSTACK_SECRET_KEY;
+
         if (!secret) {
             return NextResponse.json({ error: 'Paystack payment gateway not configured' }, { status: 500 });
         }
