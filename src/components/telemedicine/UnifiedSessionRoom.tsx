@@ -23,6 +23,8 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
     const [currentUser, setCurrentUser] = useState<any>(null);
     const [diagnosticDetails, setDiagnosticDetails] = useState<any>(null);
     const [fetchError, setFetchError] = useState<any>(null);
+    const [paymentRequired, setPaymentRequired] = useState<boolean>(false);
+    const [maxDurationMinutes, setMaxDurationMinutes] = useState<number>(20);
     
     const agora = useAgora(agoraDetails?.appId || null);
 
@@ -48,6 +50,23 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
                     }
                 }
 
+                // Check linked appointment for payment confirmation & doctor's service duration
+                const { data: linkedAppointment } = await (supabase as any)
+                    .from('appointments')
+                    .select('id, status, payment_status, service_id, duration_minutes')
+                    .eq('id', consultationId)
+                    .maybeSingle();
+
+                if (linkedAppointment) {
+                    const aptStatus = (linkedAppointment.status || '').toLowerCase();
+                    const payStatus = (linkedAppointment.payment_status || '').toLowerCase();
+                    if (aptStatus === 'awaiting_payment' || payStatus === 'unpaid') {
+                        setPaymentRequired(true);
+                        setLoading(false);
+                        return;
+                    }
+                }
+
                 // Fetch consultation
                 const { data, error } = await supabase
                     .from('consultations')
@@ -70,6 +89,21 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
                 }
 
                 if (data) {
+                    // Resolve session duration from consultation -> appointment -> doctor's pricing list -> default 20 min
+                    let resolvedDuration = Number((data as any).duration_minutes || linkedAppointment?.duration_minutes || 0);
+                    if ((!resolvedDuration || resolvedDuration <= 0) && linkedAppointment?.service_id) {
+                        const { data: svc } = await (supabase as any)
+                            .from('provider_services')
+                            .select('duration_minutes')
+                            .eq('id', linkedAppointment.service_id)
+                            .maybeSingle();
+                        if (svc?.duration_minutes && Number(svc.duration_minutes) > 0) {
+                            resolvedDuration = Number(svc.duration_minutes);
+                        }
+                    }
+                    if (!resolvedDuration || resolvedDuration <= 0) resolvedDuration = 20;
+                    setMaxDurationMinutes(resolvedDuration);
+
                     setConsultation(data);
                     if (data.consultation_type === 'chat') {
                         setViewState('CHAT');
@@ -139,6 +173,36 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
             <div className="flex flex-col items-center justify-center min-h-[60vh]">
                 <Loader2 className="animate-spin text-primary mb-4" size={48} />
                 <p className="text-text-secondary">Loading your consultation session...</p>
+            </div>
+        );
+    }
+
+    if (paymentRequired) {
+        return (
+            <div className="max-w-lg mx-auto my-10 bg-white rounded-2xl shadow-xl border border-amber-200 p-6 sm:p-8 text-center space-y-5">
+                <div className="w-16 h-16 bg-amber-50 text-amber-600 rounded-full flex items-center justify-center mx-auto">
+                    <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                </div>
+                <div className="space-y-2">
+                    <h2 className="text-xl font-bold text-text-primary">Payment Confirmation Required</h2>
+                    <p className="text-sm text-text-secondary">
+                        This consultation session will unlock as soon as payment is confirmed. Please complete payment from your appointment details page.
+                    </p>
+                </div>
+                <div className="flex flex-col gap-3">
+                    <Link href={`/dashboard/appointments/${consultationId}`} className="w-full">
+                        <button className="w-full py-3 bg-primary hover:bg-primary/90 text-white font-semibold rounded-xl transition">
+                            Go to Appointment &amp; Complete Payment
+                        </button>
+                    </Link>
+                    <Link href={returnUrl} className="w-full">
+                        <button className="w-full py-3 bg-gray-100 hover:bg-gray-200 text-text-primary font-medium rounded-xl transition">
+                            Back to Dashboard
+                        </button>
+                    </Link>
+                </div>
             </div>
         );
     }
@@ -250,7 +314,7 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
     }
 
     if (viewState === 'CHAT') {
-        return <ChatSessionRoom consultationId={consultationId} />;
+        return <ChatSessionRoom consultationId={consultationId} maxDurationMinutes={maxDurationMinutes} />;
     }
 
     if (viewState === 'SUMMARY') {
@@ -282,6 +346,7 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
                 type={consultation.consultation_type === 'video' || consultation.consultation_type === 'VIDEO' ? 'VIDEO' : 'VOICE'}
                 onEndCall={handleEndCall}
                 agora={agora}
+                maxDurationMinutes={maxDurationMinutes}
             />
         );
     }

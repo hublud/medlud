@@ -119,12 +119,22 @@ export function PublicNavbar() {
               <Link href="/#how-it-works" onClick={() => setIsMenuOpen(false)} className="block px-3 py-2.5 text-base font-medium text-text-primary hover:bg-gray-50 rounded-lg">How It Works</Link>
               <Link href="/#about" onClick={() => setIsMenuOpen(false)} className="block px-3 py-2.5 text-base font-medium text-text-primary hover:bg-gray-50 rounded-lg">About Medlud</Link>
               <div className="pt-2 border-t border-border mt-2 flex gap-2">
-                <Link href="/login" onClick={() => setIsMenuOpen(false)} className="flex-1">
-                  <Button variant="outline" className="w-full">Login</Button>
-                </Link>
-                <Link href="/join" onClick={() => setIsMenuOpen(false)} className="flex-1">
-                  <Button variant="primary" className="w-full">Join Medlud</Button>
-                </Link>
+                {user ? (
+                  <Link href={dashboardHref} onClick={() => setIsMenuOpen(false)} className="flex-1">
+                    <Button variant="primary" className="w-full flex items-center justify-center gap-1.5">
+                      <User size={15} /> Account
+                    </Button>
+                  </Link>
+                ) : (
+                  <>
+                    <Link href="/login" onClick={() => setIsMenuOpen(false)} className="flex-1">
+                      <Button variant="outline" className="w-full">Login</Button>
+                    </Link>
+                    <Link href="/join" onClick={() => setIsMenuOpen(false)} className="flex-1">
+                      <Button variant="primary" className="w-full">Join Medlud</Button>
+                    </Link>
+                  </>
+                )}
               </div>
             </div>
           </div>

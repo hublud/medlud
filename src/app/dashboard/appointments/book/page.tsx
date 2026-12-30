@@ -49,7 +49,7 @@ function BookConsultationContent() {
     e.preventDefault();
     if (!user) {
       const nextUrl = `/dashboard/appointments/book?${searchParams.toString()}`;
-      router.push(`/login?next=${encodeURIComponent(nextUrl)}`);
+      router.push(`/login?redirectTo=${encodeURIComponent(nextUrl)}`);
       return;
     }
     if (!practice || !service || !date) return;
@@ -58,14 +58,15 @@ function BookConsultationContent() {
     setError(null);
     try {
       const { data: { session } } = await supabase.auth.getSession();
+      const authHeaders: Record<string, string> = {
+        'Content-Type': 'application/json',
+        ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+      };
+
       const res = await fetch('/api/bookings', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
-        },
+        headers: authHeaders,
         body: JSON.stringify({
-          user_id: user.id,
           provider_id: practice.provider_id,
           service_id: service.id,
           date: new Date(date).toISOString(),
@@ -76,29 +77,35 @@ function BookConsultationContent() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Booking failed');
 
-      // Initialize Flutterwave payment
+      const appointmentId = data.appointment.id;
+
+      // Initialize Flutterwave payment (server calculates authoritative price & duration)
       const payRes = await fetch('/api/payments/initialize', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders,
         body: JSON.stringify({
           email: user.email,
-          amount: Number(service.price_ngn),
-          purpose: 'consultation',
+          purpose: 'appointment_payment',
+          redirect_path: `/dashboard/appointments/${appointmentId}?payment=verify`,
           metadata: {
-            appointment_id: data.appointment.id,
+            user_id: user.id,
+            appointment_id: appointmentId,
             provider_id: practice.provider_id,
             service_id: service.id,
+            duration_minutes: data.duration_minutes || Number(service.duration_minutes) || 20,
           },
         }),
       });
       const payData = await payRes.json();
-      const checkoutUrl = payData?.link || payData?.data?.link;
-      if (payRes.ok && checkoutUrl) {
-        window.location.href = checkoutUrl;
-        return;
+      const checkoutUrl = payData?.authorization_url || payData?.link || payData?.data?.link;
+      if (!payRes.ok || !checkoutUrl) {
+        throw new Error(
+          payData?.error ||
+            'Your booking was saved as awaiting payment, but we could not start checkout. Please try again from your appointment page.'
+        );
       }
 
-      router.push(`/dashboard/appointments/${data.appointment.id}`);
+      window.location.href = checkoutUrl;
     } catch (err: any) {
       setError(err.message);
     } finally {

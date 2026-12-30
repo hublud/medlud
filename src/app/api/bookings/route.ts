@@ -1,14 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
+import { getAuthenticatedUser } from '@/lib/auth-server';
 
 const DEFAULT_COMMISSION_RATE = 0.20;
 
 export async function POST(req: NextRequest) {
   try {
+    const auth = await getAuthenticatedUser(req);
+    if (!auth.user || !auth.token) {
+      return NextResponse.json(
+        { error: 'Authentication required. Please log in to book a consultation.' },
+        { status: 401 }
+      );
+    }
+
     const body = await req.json();
     const {
-      user_id,
       provider_id,
       service_id,
       date,
@@ -16,14 +24,22 @@ export async function POST(req: NextRequest) {
       link_token,
     } = body;
 
-    if (!user_id || !provider_id || !service_id || !date) {
+    if (!provider_id || !service_id || !date) {
       return NextResponse.json(
-        { error: 'user_id, provider_id, service_id, and date are required' },
+        { error: 'provider_id, service_id, and date are required' },
         { status: 400 }
       );
     }
 
-    // Verify provider practice is verified and published
+    const bookingDate = new Date(date);
+    if (Number.isNaN(bookingDate.getTime())) {
+      return NextResponse.json({ error: 'Invalid booking date' }, { status: 400 });
+    }
+
+    // Always bind the appointment to the authenticated user (never trust client user_id)
+    const user_id = auth.user.id;
+
+    // Verify provider practice is verified
     const { data: practice, error: pracErr } = await (supabase as any)
       .from('provider_practices')
       .select('provider_id, full_name, is_verified, is_published, custom_commission_rate')
@@ -35,7 +51,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Provider is not verified' }, { status: 400 });
     }
 
-    // Retrieve published service price snapshot
+    // Retrieve published service price & duration snapshot
     const { data: service, error: svcErr } = await (supabase as any)
       .from('provider_services')
       .select('*')
@@ -49,7 +65,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Selected service is not available' }, { status: 400 });
     }
 
-    const agreedPrice = Number(service.price_ngn);
+    const rawPromo = service.promo_price_ngn != null ? Number(service.promo_price_ngn) : null;
+    const agreedPrice = rawPromo && rawPromo > 0 ? rawPromo : Number(service.price_ngn);
+    const durationMinutes = Number(service.duration_minutes) > 0 ? Number(service.duration_minutes) : 20;
+
+    if (!Number.isFinite(agreedPrice) || agreedPrice < 0) {
+      return NextResponse.json({ error: 'Invalid service pricing' }, { status: 400 });
+    }
+
     const commissionRate = practice.custom_commission_rate
       ? Number(practice.custom_commission_rate) / 100
       : DEFAULT_COMMISSION_RATE;
@@ -62,54 +85,70 @@ export async function POST(req: NextRequest) {
     if (link_token) {
       const { data: link } = await (supabase as any)
         .from('consultation_links')
-        .select('id')
+        .select('id, status')
         .eq('token', link_token)
         .maybeSingle();
       if (link) consultationLinkId = link.id;
     }
 
-    const authHeader = req.headers.get('authorization');
-    const dbClient = authHeader
-      ? createClient(
-          process.env.NEXT_PUBLIC_SUPABASE_URL!,
-          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-          { global: { headers: { Authorization: authHeader } } }
-        )
-      : supabase;
+    const dbClient = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      { global: { headers: { Authorization: `Bearer ${auth.token}` } } }
+    );
 
-    const { data: appointment, error: aptErr } = await (dbClient as any)
+    // Appointment MUST start unpaid / awaiting_payment until gateway confirms payment
+    const insertPayload: Record<string, any> = {
+      user_id,
+      doctor_id: provider_id,
+      title: `${service.service_name} with ${practice.full_name}`,
+      symptoms: reason || null,
+      type: service.consultation_type,
+      date: bookingDate.toISOString(),
+      status: 'awaiting_payment',
+      agreed_price_ngn: agreedPrice,
+      platform_commission_ngn: platformCommission,
+      provider_earnings_ngn: providerEarnings,
+      booking_source: bookingSource,
+      consultation_link_id: consultationLinkId,
+      service_id: service.id,
+      payment_status: 'unpaid',
+      duration_minutes: durationMinutes,
+    };
+
+    let { data: appointment, error: aptErr } = await (dbClient as any)
       .from('appointments')
-      .insert({
-        user_id,
-        doctor_id: provider_id,
-        title: `${service.service_name} with ${practice.full_name}`,
-        symptoms: reason || null,
-        type: service.consultation_type,
-        date,
-        status: 'confirmed',
-        agreed_price_ngn: agreedPrice,
-        platform_commission_ngn: platformCommission,
-        provider_earnings_ngn: providerEarnings,
-        booking_source: bookingSource,
-        consultation_link_id: consultationLinkId,
-        service_id: service.id,
-        payment_status: 'paid',
-      })
+      .insert(insertPayload)
       .select()
       .single();
+
+    // Graceful fallback if optional duration_minutes column hasn't been added yet
+    if (aptErr && /duration_minutes/i.test(aptErr.message || '')) {
+      delete insertPayload.duration_minutes;
+      const retry = await (dbClient as any)
+        .from('appointments')
+        .insert(insertPayload)
+        .select()
+        .single();
+      appointment = retry.data;
+      aptErr = retry.error;
+    }
 
     if (aptErr) {
       return NextResponse.json({ error: aptErr.message }, { status: 500 });
     }
 
-    if (consultationLinkId) {
-      await (supabase as any)
-        .from('consultation_links')
-        .update({ status: 'booked', payment_status: 'paid', appointment_id: appointment.id })
-        .eq('id', consultationLinkId);
-    }
-
-    return NextResponse.json({ appointment }, { status: 201 });
+    return NextResponse.json(
+      {
+        appointment: {
+          ...appointment,
+          duration_minutes: appointment.duration_minutes ?? durationMinutes,
+        },
+        duration_minutes: durationMinutes,
+        agreed_price_ngn: agreedPrice,
+      },
+      { status: 201 }
+    );
   } catch (err: any) {
     return NextResponse.json({ error: err.message || 'Internal server error' }, { status: 500 });
   }

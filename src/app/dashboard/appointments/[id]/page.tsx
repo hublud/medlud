@@ -20,8 +20,12 @@ export default function AppointmentDetailsPage() {
     const [prescriptions, setPrescriptions] = useState<Prescription[]>([]);
     const [replyText, setReplyText] = useState('');
     const [loading, setLoading] = useState(true);
+    const [verifyingPayment, setVerifyingPayment] = useState(false);
+    const [paymentBanner, setPaymentBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+    const [retryingPayment, setRetryingPayment] = useState(false);
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const userRef = useRef<string | null>(null);
+    const verifiedRef = useRef(false);
 
     const scrollToBottom = () => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -77,6 +81,86 @@ export default function AppointmentDetailsPage() {
     useEffect(() => {
         scrollToBottom();
     }, [messages]);
+
+    // Auto-verify Flutterwave payment when returning from checkout
+    useEffect(() => {
+        if (typeof window === 'undefined' || !params.id || verifiedRef.current) return;
+        const urlParams = new URLSearchParams(window.location.search);
+        const txRef = urlParams.get('tx_ref') || urlParams.get('reference');
+        const paymentFlag = urlParams.get('payment');
+        const flwStatus = urlParams.get('status');
+
+        if (!txRef || (paymentFlag !== 'verify' && flwStatus !== 'successful')) return;
+
+        verifiedRef.current = true;
+        setVerifyingPayment(true);
+        (async () => {
+            try {
+                const res = await fetch('/api/payments/verify', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ reference: txRef }),
+                });
+                const data = await res.json();
+                if (!res.ok) {
+                    setPaymentBanner({
+                        type: 'error',
+                        text: data.error || 'We could not confirm your payment yet. If you were debited, please wait a moment and refresh.',
+                    });
+                } else {
+                    setPaymentBanner({
+                        type: 'success',
+                        text: 'Payment confirmed! Your consultation session is now ready.',
+                    });
+                    await fetchAppointmentDetails(params.id as string, true);
+                    // Clean query params without full reload
+                    window.history.replaceState({}, '', `/dashboard/appointments/${params.id}`);
+                }
+            } catch {
+                setPaymentBanner({
+                    type: 'error',
+                    text: 'Network error while verifying payment. Please refresh this page.',
+                });
+            } finally {
+                setVerifyingPayment(false);
+            }
+        })();
+    }, [params.id]);
+
+    const handleCompletePayment = async () => {
+        if (!appointment) return;
+        setRetryingPayment(true);
+        setPaymentBanner(null);
+        try {
+            const { data: { session } } = await supabase.auth.getSession();
+            const res = await fetch('/api/payments/initialize', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+                },
+                body: JSON.stringify({
+                    email: session?.user?.email,
+                    purpose: 'appointment_payment',
+                    redirect_path: `/dashboard/appointments/${appointment.id}?payment=verify`,
+                    metadata: {
+                        user_id: session?.user?.id,
+                        appointment_id: appointment.id,
+                        provider_id: appointment.doctor_id,
+                    },
+                }),
+            });
+            const data = await res.json();
+            const checkoutUrl = data?.authorization_url || data?.link;
+            if (!res.ok || !checkoutUrl) {
+                throw new Error(data?.error || 'Could not initialize payment gateway');
+            }
+            window.location.href = checkoutUrl;
+        } catch (err: any) {
+            setPaymentBanner({ type: 'error', text: err.message || 'Payment initialization failed.' });
+            setRetryingPayment(false);
+        }
+    };
 
     const fetchAppointmentDetails = async (id: string, isSilent = false) => {
         try {
@@ -300,11 +384,13 @@ export default function AppointmentDetailsPage() {
     };
 
     const getStatusColor = (status: string) => {
-        switch (status) {
-            case 'PENDING': return 'bg-yellow-100 text-yellow-700';
-            case 'RESPONDED': return 'bg-blue-100 text-blue-700';
-            case 'COMPLETED': return 'bg-green-100 text-green-700';
-            default: return 'bg-gray-100 text-gray-700';
+        switch ((status || '').toUpperCase()) {
+            case 'AWAITING_PAYMENT': return 'bg-amber-100 text-amber-800 border-amber-200';
+            case 'CONFIRMED': return 'bg-emerald-100 text-emerald-800 border-emerald-200';
+            case 'PENDING': return 'bg-yellow-100 text-yellow-700 border-yellow-200';
+            case 'RESPONDED': return 'bg-blue-100 text-blue-700 border-blue-200';
+            case 'COMPLETED': return 'bg-green-100 text-green-700 border-green-200';
+            default: return 'bg-gray-100 text-gray-700 border-gray-200';
         }
     };
 
@@ -381,6 +467,74 @@ export default function AppointmentDetailsPage() {
                         )}
                     </div>
                 </div>
+
+                {/* Payment Verification & Unpaid Gate */}
+                {(verifyingPayment || paymentBanner) && (
+                    <div
+                        className={`rounded-2xl p-4 border text-sm flex items-center gap-3 ${
+                            verifyingPayment
+                                ? 'bg-blue-50 border-blue-200 text-blue-800'
+                                : paymentBanner?.type === 'success'
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                : 'bg-red-50 border-red-200 text-red-700'
+                        }`}
+                    >
+                        {verifyingPayment && <Loader2 size={18} className="animate-spin shrink-0" />}
+                        {!verifyingPayment && paymentBanner?.type === 'success' && <CheckCircle size={18} className="shrink-0" />}
+                        {!verifyingPayment && paymentBanner?.type === 'error' && <AlertCircle size={18} className="shrink-0" />}
+                        <span className="font-medium">
+                            {verifyingPayment ? 'Confirming your payment with Flutterwave...' : paymentBanner?.text}
+                        </span>
+                    </div>
+                )}
+
+                {((appointment as any).status?.toLowerCase() === 'awaiting_payment' ||
+                    (appointment as any).payment_status?.toLowerCase() === 'unpaid') && (
+                    <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="space-y-1">
+                            <h2 className="text-base sm:text-lg font-bold text-amber-900">Payment Required to Start Session</h2>
+                            <p className="text-xs sm:text-sm text-amber-800">
+                                Your consultation is reserved and will be confirmed as soon as payment of{' '}
+                                <strong>₦{Number((appointment as any).agreed_price_ngn || 0).toLocaleString()}</strong> is verified.
+                            </p>
+                        </div>
+                        <Button
+                            variant="primary"
+                            onClick={handleCompletePayment}
+                            disabled={retryingPayment}
+                            className="w-full sm:w-auto shrink-0 min-h-[44px]"
+                        >
+                            {retryingPayment ? 'Redirecting...' : 'Complete Payment'}
+                        </Button>
+                    </div>
+                )}
+
+                {((appointment as any).status?.toLowerCase() === 'confirmed' &&
+                    (appointment as any).payment_status?.toLowerCase() === 'paid') && (
+                    <div className="bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded-2xl p-5 sm:p-6 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="space-y-1.5 min-w-0">
+                            <div className="flex items-center gap-2">
+                                <CheckCircle size={18} className="shrink-0" />
+                                <h2 className="text-base sm:text-lg font-bold">Consultation Confirmed &amp; Paid</h2>
+                            </div>
+                            <p className="text-xs sm:text-sm text-emerald-50">
+                                {getDoctorName()} •{' '}
+                                {appointment.date ? new Date(appointment.date).toLocaleString() : 'Scheduled'}{' '}
+                                {(appointment as any).duration_minutes
+                                    ? `• ${(appointment as any).duration_minutes} mins`
+                                    : ''}
+                            </p>
+                        </div>
+                        <Link href={`/dashboard/telemedicine/session/${appointment.id}`} className="w-full sm:w-auto shrink-0">
+                            <Button
+                                variant="outline"
+                                className="w-full sm:w-auto min-h-[44px] bg-white text-emerald-700 border-white hover:bg-emerald-50 font-semibold"
+                            >
+                                Join Live Session
+                            </Button>
+                        </Link>
+                    </div>
+                )}
 
                 {/* Waiting State Banner */}
                 {isWaiting && (

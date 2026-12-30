@@ -10,7 +10,10 @@ import { calculateAge } from '@/utils/dateUtils';
 import { FacilityReferralFlow } from '@/components/staff/FacilityReferralFlow';
 import { UploadResultModal } from '@/components/appointments/UploadResultModal';
 
-export const ChatSessionRoom: React.FC<{ consultationId: string }> = ({ consultationId }) => {
+export const ChatSessionRoom: React.FC<{ consultationId: string; maxDurationMinutes?: number }> = ({
+    consultationId,
+    maxDurationMinutes,
+}) => {
     const { user } = useAuth();
     const router = useRouter();
     const [session, setSession] = useState<any>(null);
@@ -39,7 +42,7 @@ export const ChatSessionRoom: React.FC<{ consultationId: string }> = ({ consulta
                 .from('consultations')
                 .select(`
           *,
-          doctor:doctor_id(profiles(full_name)),
+          doctor:doctor_id(profiles(full_name, email)),
           patient:user_id(email, full_name, date_of_birth, known_conditions, allergies)
         `)
                 .eq('id', consultationId)
@@ -114,24 +117,33 @@ export const ChatSessionRoom: React.FC<{ consultationId: string }> = ({ consulta
     }, [consultationId, session?.user_id, router]);
 
     useEffect(() => {
-        // Timer Logic
-        if (session?.started_at && settings && session.status === 'in-progress') {
-            const durationMs = settings.chat_session_duration_minutes * 60 * 1000;
+        // Timer Logic: prioritize the doctor's service duration from their pricing list
+        const durationMins =
+            (maxDurationMinutes && maxDurationMinutes > 0 ? maxDurationMinutes : 0) ||
+            Number(session?.duration_minutes || 0) ||
+            Number(settings?.chat_session_duration_minutes || 0) ||
+            20;
+
+        if (session?.started_at && session.status === 'in-progress') {
+            const durationMs = durationMins * 60 * 1000;
             const endTime = new Date(session.started_at).getTime() + durationMs;
 
-            const interval = setInterval(() => {
-                const now = new Date().getTime();
+            const updateTimer = () => {
+                const now = Date.now();
                 const diff = Math.max(0, endTime - now);
                 setTimeRemaining(diff);
 
                 if (diff === 0) {
                     handleSessionExpire();
                 }
-            }, 1000);
+            };
+
+            updateTimer();
+            const interval = setInterval(updateTimer, 1000);
 
             return () => clearInterval(interval);
         }
-    }, [session, settings]);
+    }, [session, settings, maxDurationMinutes]);
 
     useEffect(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -167,17 +179,26 @@ export const ChatSessionRoom: React.FC<{ consultationId: string }> = ({ consulta
             const currentInput = inputText.trim();
             setInputText('');
 
-            // Notification Logic: If sender is NOT the patient (meaning sender is doctor), notify the patient
-            if (user?.id !== session?.user_id && session?.patient?.email) {
+            // Role-aware email notification: doctor -> patient AND patient -> doctor
+            const isPatientSender = user?.id === session?.user_id;
+            const snippet = currentInput.length > 100 ? currentInput.substring(0, 97) + '...' : currentInput;
+            const recipientEmail = isPatientSender
+                ? session?.doctor?.profiles?.email
+                : session?.patient?.email;
+            const senderName = isPatientSender
+                ? (session?.patient?.full_name || 'Your Patient')
+                : (session?.doctor?.profiles?.full_name || 'Your Doctor');
+
+            if (recipientEmail) {
                 try {
                     fetch('/api/notifications/email', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
-                            patientEmail: session.patient.email,
-                            doctorName: session.doctor?.profiles?.full_name || 'Your Doctor',
-                            consultationId: consultationId,
-                            messageSnippet: currentInput.length > 100 ? currentInput.substring(0, 97) + '...' : currentInput
+                            recipientEmail,
+                            senderName,
+                            consultationId,
+                            messageSnippet: snippet,
                         }),
                     });
                 } catch (err) {

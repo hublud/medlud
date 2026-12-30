@@ -1,20 +1,105 @@
 import { NextResponse } from 'next/server';
+import { supabaseAdmin } from '@/lib/supabase';
+import { getAuthenticatedUser } from '@/lib/auth-server';
+
+function getSafeRedirectUrl(appUrl: string, redirectPath?: string | null, fallback = '/dashboard/wallet?payment=success') {
+    if (redirectPath && redirectPath.startsWith('/') && !redirectPath.startsWith('//')) {
+        return `${appUrl}${redirectPath}`;
+    }
+    return `${appUrl}${fallback}`;
+}
 
 export async function POST(req: Request) {
     try {
-        const { email, amount, metadata, purpose } = await req.json();
+        const auth = await getAuthenticatedUser(req);
+        const body = await req.json();
+        const { email, amount, metadata, purpose, redirect_path } = body;
 
-        if (!email || !amount) {
-            return NextResponse.json({ error: 'email and amount are required' }, { status: 400 });
-        }
+        const normalizedPurpose =
+            purpose === 'consultation' ? 'appointment_payment' : (purpose || 'wallet_funding');
 
         const secret = process.env.FLUTTERWAVE_SECRET_KEY;
         if (!secret) {
             return NextResponse.json({ error: 'Payment gateway not configured' }, { status: 500 });
         }
 
+        const appUrl = (process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000').replace(/\/$/, '');
+        let finalAmount = Number(amount);
+        let finalEmail = email || auth.user?.email || '';
+        let finalUserId = auth.user?.id || metadata?.user_id || null;
+        let finalMeta: Record<string, any> = {
+            ...(metadata || {}),
+            purpose: normalizedPurpose,
+        };
+        let redirectUrl = getSafeRedirectUrl(appUrl, redirect_path);
+
+        // Server-side amount & ownership validation for appointment bookings
+        if (normalizedPurpose === 'appointment_payment' && metadata?.appointment_id) {
+            if (!auth.user) {
+                return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+            }
+
+            const { data: appointment, error: aptErr } = await (supabaseAdmin as any)
+                .from('appointments')
+                .select('id, user_id, doctor_id, service_id, agreed_price_ngn, payment_status, status')
+                .eq('id', metadata.appointment_id)
+                .maybeSingle();
+
+            if (aptErr || !appointment) {
+                return NextResponse.json({ error: 'Appointment not found' }, { status: 404 });
+            }
+
+            if (appointment.user_id !== auth.user.id) {
+                return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+            }
+
+            if (appointment.payment_status === 'paid' && appointment.status === 'confirmed') {
+                return NextResponse.json({ error: 'Appointment is already paid' }, { status: 400 });
+            }
+
+            const serverPrice = Number(appointment.agreed_price_ngn);
+            if (!Number.isFinite(serverPrice) || serverPrice <= 0) {
+                return NextResponse.json({ error: 'Invalid appointment price' }, { status: 400 });
+            }
+
+            let durationMinutes = Number(metadata?.duration_minutes) || 20;
+            if (appointment.service_id) {
+                const { data: svc } = await (supabaseAdmin as any)
+                    .from('provider_services')
+                    .select('duration_minutes')
+                    .eq('id', appointment.service_id)
+                    .maybeSingle();
+                if (svc?.duration_minutes && Number(svc.duration_minutes) > 0) {
+                    durationMinutes = Number(svc.duration_minutes);
+                }
+            }
+
+            finalAmount = serverPrice;
+            finalEmail = auth.user.email || finalEmail;
+            finalUserId = auth.user.id;
+            finalMeta = {
+                ...finalMeta,
+                user_id: finalUserId,
+                appointment_id: appointment.id,
+                provider_id: appointment.doctor_id,
+                service_id: appointment.service_id,
+                duration_minutes: durationMinutes,
+                purpose: 'appointment_payment',
+            };
+            redirectUrl = getSafeRedirectUrl(
+                appUrl,
+                redirect_path || `/dashboard/appointments/${appointment.id}?payment=verify`
+            );
+        } else if (finalUserId) {
+            finalMeta.user_id = finalUserId;
+        }
+
+        if (!finalEmail || !Number.isFinite(finalAmount) || finalAmount <= 0) {
+            return NextResponse.json({ error: 'Valid email and positive amount are required' }, { status: 400 });
+        }
+
         // Generate a unique transaction reference
-        const reference = `medlud_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+        const reference = `medlud_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
 
         const response = await fetch('https://api.flutterwave.com/v3/payments', {
             method: 'POST',
@@ -24,20 +109,17 @@ export async function POST(req: Request) {
             },
             body: JSON.stringify({
                 tx_ref: reference,
-                amount,
+                amount: finalAmount,
                 currency: 'NGN',
-                redirect_url: `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/dashboard/wallet?payment=success`,
+                redirect_url: redirectUrl,
                 customer: {
-                    email,
+                    email: finalEmail,
                 },
-                meta: {
-                    ...metadata,
-                    purpose: purpose || 'wallet_funding',
-                },
+                meta: finalMeta,
                 customizations: {
                     title: 'Medlud Payment',
-                    description: purpose === 'wallet_funding' ? 'Wallet Top-Up' : 'Consultation Payment',
-                    logo: `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/logo.png`,
+                    description: normalizedPurpose === 'wallet_funding' ? 'Wallet Top-Up' : 'Consultation Payment',
+                    logo: `${appUrl}/medlud-logo.png`,
                 },
             }),
         });
@@ -50,6 +132,7 @@ export async function POST(req: Request) {
 
         return NextResponse.json({
             authorization_url: data.data.link,
+            link: data.data.link,
             reference,
             access_code: reference,
         });

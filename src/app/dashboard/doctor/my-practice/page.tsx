@@ -101,9 +101,13 @@ export default function DoctorMyPracticePage() {
     setSaving(true);
     setMessage(null);
     try {
+      const { data: { session } } = await supabase.auth.getSession();
       const res = await fetch('/api/practice', {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+        },
         body: JSON.stringify({
           provider_id: practice.provider_id,
           professional_title: form.professional_title,
@@ -131,6 +135,8 @@ export default function DoctorMyPracticePage() {
       if (res.ok) {
         setPractice(data.practice);
         setMessage('Practice profile saved.');
+      } else {
+        setMessage(data.error || 'Failed to save practice profile.');
       }
     } finally {
       setSaving(false);
@@ -142,9 +148,13 @@ export default function DoctorMyPracticePage() {
     setSaving(true);
     try {
       const nextPub = !practice.is_published;
+      const { data: { session } } = await supabase.auth.getSession();
       const res = await fetch('/api/practice', {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+        },
         body: JSON.stringify({
           provider_id: practice.provider_id,
           is_published: nextPub,

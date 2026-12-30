@@ -40,7 +40,8 @@ export async function broadcastNewConsultation(consultationId: string) {
                      consultation.consultation_type === 'video' ? 'Video' : 'Voice';
         const specialty = consultation.specialty_type ? `(${consultation.specialty_type})` : '';
 
-        const claimUrl = `${process.env.NEXT_PUBLIC_APP_URL}/dashboard/doctor/cases`;
+        const appUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://medlud.com').replace(/\/$/, '');
+        const claimUrl = `${appUrl}/dashboard/staff/appointments`;
 
         const { data, error } = await resend.emails.send({
             from: 'Medlud Notifications <notifications@medlud.com>',
@@ -321,6 +322,264 @@ export async function sendPartnerOnboardingEmail({ to, facilityName, loginEmail,
         actionUrl: setupUrl,
         actionText: 'Sign In & Set Up Account'
     });
+}
+
+/**
+ * Helper to build a one-click Google Calendar event link
+ */
+function buildGoogleCalendarUrl({
+    title,
+    details,
+    startIso,
+    durationMinutes,
+}: {
+    title: string;
+    details: string;
+    startIso?: string | null;
+    durationMinutes: number;
+}): string | null {
+    if (!startIso) return null;
+    const start = new Date(startIso);
+    if (Number.isNaN(start.getTime())) return null;
+    const end = new Date(start.getTime() + Math.max(5, durationMinutes) * 60 * 1000);
+    const fmt = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+    const params = new URLSearchParams({
+        action: 'TEMPLATE',
+        text: title,
+        dates: `${fmt(start)}/${fmt(end)}`,
+        details,
+    });
+    return `https://calendar.google.com/calendar/render?${params.toString()}`;
+}
+
+/**
+ * Notify BOTH patient and doctor when a booked appointment's payment is confirmed.
+ * Includes doctor/patient names, date & time (WAT), duration, direct workspace/session links, and Google Calendar link.
+ */
+export async function notifyAppointmentConfirmed(appointmentId: string, durationMinutes = 20) {
+    try {
+        const { data: apt, error: aptError } = await (supabaseAdmin as any)
+            .from('appointments')
+            .select('id, title, type, date, symptoms, agreed_price_ngn, provider_earnings_ngn, duration_minutes, user_id, doctor_id')
+            .eq('id', appointmentId)
+            .maybeSingle();
+
+        if (aptError || !apt) {
+            console.error('Error fetching appointment for confirmation emails:', aptError);
+            return;
+        }
+
+        const [{ data: patient }, { data: doctor }] = await Promise.all([
+            supabaseAdmin
+                .from('profiles')
+                .select('email, full_name, med_id')
+                .eq('id', apt.user_id)
+                .maybeSingle(),
+            supabaseAdmin
+                .from('profiles')
+                .select('email, full_name, role')
+                .eq('id', apt.doctor_id)
+                .maybeSingle(),
+        ]);
+
+        const appUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://medlud.com').replace(/\/$/, '');
+        const patientName = (patient as any)?.full_name || 'Patient';
+        const patientEmail = (patient as any)?.email;
+        const patientMedId = (patient as any)?.med_id;
+        const rawDocName = (doctor as any)?.full_name || 'Your Provider';
+        const doctorRole = (doctor as any)?.role || 'doctor';
+        const doctorDisplayName =
+            doctorRole === 'doctor' && !/^dr\.?\s/i.test(rawDocName) ? `Dr. ${rawDocName}` : rawDocName;
+        const doctorEmail = (doctor as any)?.email;
+
+        const effectiveDuration = Number(apt.duration_minutes || durationMinutes || 20);
+        const typeLabel =
+            (apt.type || '').toLowerCase() === 'video'
+                ? 'Video Consultation'
+                : (apt.type || '').toLowerCase() === 'audio'
+                ? 'Voice Consultation'
+                : 'Chat Consultation';
+
+        let dateFormatted = 'To be confirmed';
+        if (apt.date) {
+            try {
+                dateFormatted = new Date(apt.date).toLocaleString('en-NG', {
+                    weekday: 'long',
+                    year: 'numeric',
+                    month: 'long',
+                    day: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    timeZone: 'Africa/Lagos',
+                }) + ' (WAT)';
+            } catch {
+                dateFormatted = new Date(apt.date).toUTCString();
+            }
+        }
+
+        const patientCaseUrl = `${appUrl}/dashboard/appointments/${appointmentId}`;
+        const doctorCaseUrl = `${appUrl}/dashboard/staff/appointments/${appointmentId}`;
+        const sessionUrl = `${appUrl}/dashboard/telemedicine/session/${appointmentId}`;
+        const calendarUrl = buildGoogleCalendarUrl({
+            title: `Medlud ${typeLabel}: ${doctorDisplayName} & ${patientName}`,
+            details: `Join your Medlud session here: ${sessionUrl}`,
+            startIso: apt.date,
+            durationMinutes: effectiveDuration,
+        });
+
+        const calendarBtn = calendarUrl
+            ? `<p style="text-align: center; margin-top: 12px;"><a href="${calendarUrl}" style="color: #0d9488; font-size: 13px; text-decoration: underline;">+ Add to Google Calendar</a></p>`
+            : '';
+
+        const jobs: Promise<any>[] = [];
+
+        if (patientEmail) {
+            jobs.push(
+                sendMedludEmail({
+                    to: patientEmail,
+                    subject: `Booking Confirmed: ${typeLabel} with ${doctorDisplayName}`,
+                    title: 'Your Appointment is Confirmed!',
+                    body: `
+                        <p>Hello <strong>${patientName}</strong>,</p>
+                        <p>Your payment has been verified and your consultation with <strong>${doctorDisplayName}</strong> is confirmed.</p>
+                        <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px; margin: 20px 0;">
+                            <p style="margin: 6px 0;"><strong>Provider:</strong> ${doctorDisplayName}</p>
+                            <p style="margin: 6px 0;"><strong>Consultation Type:</strong> ${typeLabel}</p>
+                            <p style="margin: 6px 0;"><strong>Date &amp; Time:</strong> ${dateFormatted}</p>
+                            <p style="margin: 6px 0;"><strong>Duration:</strong> ${effectiveDuration} minutes</p>
+                            ${apt.agreed_price_ngn ? `<p style="margin: 6px 0;"><strong>Amount Paid:</strong> ₦${Number(apt.agreed_price_ngn).toLocaleString()}</p>` : ''}
+                        </div>
+                        <p style="font-size: 14px; color: #475569;">
+                            You can message ${doctorDisplayName} ahead of your appointment, upload test results, or join the live session directly:
+                        </p>
+                        <p style="text-align: center; margin-top: 16px;">
+                            <a href="${sessionUrl}" style="color: #0d9488; font-weight: bold; text-decoration: underline;">Direct Link to Join Live Session</a>
+                        </p>
+                        ${calendarBtn}
+                    `,
+                    actionUrl: patientCaseUrl,
+                    actionText: 'Open Appointment & Message Doctor',
+                })
+            );
+        }
+
+        if (doctorEmail) {
+            jobs.push(
+                sendMedludEmail({
+                    to: doctorEmail,
+                    subject: `New Paid Appointment: ${patientName} (${typeLabel})`,
+                    title: 'New Confirmed Consultation Booked',
+                    body: `
+                        <p>Hello <strong>${doctorDisplayName}</strong>,</p>
+                        <p>A new patient appointment has been booked and <strong>paid</strong> on your Medlud practice.</p>
+                        <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px; margin: 20px 0;">
+                            <p style="margin: 6px 0;"><strong>Patient:</strong> ${patientName}${patientMedId ? ` (${patientMedId})` : ''}</p>
+                            <p style="margin: 6px 0;"><strong>Consultation Type:</strong> ${typeLabel}</p>
+                            <p style="margin: 6px 0;"><strong>Date &amp; Time:</strong> ${dateFormatted}</p>
+                            <p style="margin: 6px 0;"><strong>Session Duration:</strong> ${effectiveDuration} minutes</p>
+                            ${apt.provider_earnings_ngn ? `<p style="margin: 6px 0;"><strong>Estimated Net Earnings:</strong> ₦${Number(apt.provider_earnings_ngn).toLocaleString()}</p>` : ''}
+                            ${apt.symptoms ? `<p style="margin: 10px 0 0; padding-top: 10px; border-top: 1px solid #e2e8f0;"><strong>Reason / Symptoms:</strong><br/>${apt.symptoms}</p>` : ''}
+                        </div>
+                        <p style="font-size: 14px; color: #475569;">
+                            Use the appointment workspace below to message the patient, review any uploaded records, or launch the live timed session.
+                        </p>
+                        <p style="text-align: center; margin-top: 16px;">
+                            <a href="${sessionUrl}" style="color: #0d9488; font-weight: bold; text-decoration: underline;">Direct Link to Join Live Session</a>
+                        </p>
+                        ${calendarBtn}
+                    `,
+                    actionUrl: doctorCaseUrl,
+                    actionText: 'Open Case & Message Patient',
+                })
+            );
+        }
+
+        if (jobs.length > 0) {
+            const results = await Promise.allSettled(jobs);
+            results.forEach((r, idx) => {
+                if (r.status === 'rejected') {
+                    console.error(`Failed to send confirmation email #${idx + 1}:`, r.reason);
+                }
+            });
+        }
+    } catch (err) {
+        console.error('Error in notifyAppointmentConfirmed:', err);
+    }
+}
+
+/**
+ * Send a 15-minute pre-consultation reminder email to BOTH patient and doctor.
+ */
+export async function notifyUpcomingAppointmentReminder(appointmentId: string) {
+    try {
+        const { data: apt, error: aptError } = await (supabaseAdmin as any)
+            .from('appointments')
+            .select('id, type, date, duration_minutes, user_id, doctor_id')
+            .eq('id', appointmentId)
+            .maybeSingle();
+
+        if (aptError || !apt) return;
+
+        const [{ data: patient }, { data: doctor }] = await Promise.all([
+            supabaseAdmin.from('profiles').select('email, full_name').eq('id', apt.user_id).maybeSingle(),
+            supabaseAdmin.from('profiles').select('email, full_name, role').eq('id', apt.doctor_id).maybeSingle(),
+        ]);
+
+        const appUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://medlud.com').replace(/\/$/, '');
+        const sessionUrl = `${appUrl}/dashboard/telemedicine/session/${appointmentId}`;
+        const patientName = (patient as any)?.full_name || 'Patient';
+        const rawDocName = (doctor as any)?.full_name || 'Your Provider';
+        const doctorDisplayName =
+            ((doctor as any)?.role || 'doctor') === 'doctor' && !/^dr\.?\s/i.test(rawDocName)
+                ? `Dr. ${rawDocName}`
+                : rawDocName;
+
+        const timeFormatted = apt.date
+            ? new Date(apt.date).toLocaleTimeString('en-NG', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  timeZone: 'Africa/Lagos',
+              }) + ' (WAT)'
+            : 'shortly';
+
+        const jobs: Promise<any>[] = [];
+
+        if ((patient as any)?.email) {
+            jobs.push(
+                sendMedludEmail({
+                    to: (patient as any).email,
+                    subject: `Reminder: Your consultation with ${doctorDisplayName} starts soon`,
+                    title: 'Your Consultation Starts in ~15 Minutes',
+                    body: `<p>Hello <strong>${patientName}</strong>,</p>
+                           <p>This is a friendly reminder that your consultation with <strong>${doctorDisplayName}</strong> is scheduled for <strong>${timeFormatted}</strong>.</p>
+                           <p>Click below to enter your timed session room when you're ready.</p>`,
+                    actionUrl: sessionUrl,
+                    actionText: 'Join Live Session',
+                })
+            );
+        }
+
+        if ((doctor as any)?.email) {
+            jobs.push(
+                sendMedludEmail({
+                    to: (doctor as any).email,
+                    subject: `Reminder: Consultation with ${patientName} starts soon`,
+                    title: 'Upcoming Consultation in ~15 Minutes',
+                    body: `<p>Hello <strong>${doctorDisplayName}</strong>,</p>
+                           <p>Your paid consultation with <strong>${patientName}</strong> is scheduled for <strong>${timeFormatted}</strong>.</p>
+                           <p>Click below to open the live session room or review the patient's case notes.</p>`,
+                    actionUrl: sessionUrl,
+                    actionText: 'Join Live Session',
+                })
+            );
+        }
+
+        if (jobs.length > 0) {
+            await Promise.allSettled(jobs);
+        }
+    } catch (err) {
+        console.error('Error in notifyUpcomingAppointmentReminder:', err);
+    }
 }
 
 /**

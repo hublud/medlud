@@ -1,21 +1,20 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
-import { broadcastNewConsultation } from '@/lib/notifications';
+import { broadcastNewConsultation, notifyUpcomingAppointmentReminder } from '@/lib/notifications';
 
 export async function GET(req: Request) {
     try {
-        // Authenticate request (secret key or admin role check)
-        // For a cron job, we might use a secret header
+        // Authenticate cron requests via CRON_SECRET or SUPABASE_SERVICE_ROLE_KEY when configured
         const authHeader = req.headers.get('Authorization');
-        if (authHeader !== `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`) {
-            // In dev/local we might skip or use a simple secret
+        const cronSecret = process.env.CRON_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY;
+        if (process.env.NODE_ENV === 'production' && cronSecret && authHeader !== `Bearer ${cronSecret}`) {
+            return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
-        const thirtyMinutesAgo = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+        const now = Date.now();
+        const thirtyMinutesAgo = new Date(now - 30 * 60 * 1000).toISOString();
 
         // 1. Find unclaimed consultations older than 30 minutes
-        // And ensure they haven't been reminded recently (e.g. in the last hour)
-        // Note: For simplicity, we'll fetch all matching and we could add a reminded_at column later
         const { data: cases, error } = await supabaseAdmin
             .from('consultations')
             .select('id, specialty_type')
@@ -25,30 +24,40 @@ export async function GET(req: Request) {
 
         if (error) throw error;
 
-        if (!cases || cases.length === 0) {
-            return NextResponse.json({ message: 'No pending cases require reminders.' });
-        }
-
         const remindedIds: string[] = [];
-
-        // 2. Resend broadcast for each
-        for (const c of cases) {
-            await broadcastNewConsultation(c.id);
-            remindedIds.push(c.id);
-            
-            // Optional: Mark as reminded if column exists
-            /*
-            await supabaseAdmin
-                .from('consultations')
-                .update({ reminded_at: new Date().toISOString() })
-                .eq('id', c.id);
-            */
+        if (cases && cases.length > 0) {
+            for (const c of cases) {
+                await broadcastNewConsultation(c.id);
+                remindedIds.push(c.id);
+            }
         }
 
-        return NextResponse.json({ 
-            success: true, 
+        // 2. Send 15-minute reminders for confirmed & paid appointments starting in 10–20 minutes
+        const windowStart = new Date(now + 10 * 60 * 1000).toISOString();
+        const windowEnd = new Date(now + 20 * 60 * 1000).toISOString();
+
+        const { data: upcomingAppointments } = await (supabaseAdmin as any)
+            .from('appointments')
+            .select('id')
+            .eq('status', 'confirmed')
+            .eq('payment_status', 'paid')
+            .gte('date', windowStart)
+            .lte('date', windowEnd);
+
+        const upcomingRemindedIds: string[] = [];
+        if (upcomingAppointments && upcomingAppointments.length > 0) {
+            for (const apt of upcomingAppointments) {
+                await notifyUpcomingAppointmentReminder(apt.id);
+                upcomingRemindedIds.push(apt.id);
+            }
+        }
+
+        return NextResponse.json({
+            success: true,
             reminded_count: remindedIds.length,
-            ids: remindedIds 
+            ids: remindedIds,
+            upcoming_reminded_count: upcomingRemindedIds.length,
+            upcoming_ids: upcomingRemindedIds,
         });
 
     } catch (error: any) {

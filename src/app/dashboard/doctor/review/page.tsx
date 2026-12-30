@@ -31,9 +31,13 @@ export default function DoctorReviewPracticePage() {
     if (!practice) return;
     setSubmitting(true);
     try {
+      const { data: { session } } = await supabase.auth.getSession();
       const res = await fetch('/api/practice', {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+        },
         body: JSON.stringify({
           provider_id: practice.provider_id,
           is_published: publishNow ? true : practice.is_published,

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -11,7 +11,7 @@ import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { getRedirectPath } from '@/utils/redirects';
 
-export default function LoginPage() {
+function LoginForm() {
     const router = useRouter();
     const searchParams = useSearchParams();
     const { signIn } = useAuth();
@@ -51,7 +51,11 @@ export default function LoginPage() {
             }
 
             console.log('Sign in successful, determining redirection path...');
-            const redirectTo = searchParams?.get('redirectTo');
+            const rawRedirectTo = searchParams?.get('redirectTo');
+            const redirectTo =
+                rawRedirectTo && rawRedirectTo.startsWith('/') && !rawRedirectTo.startsWith('//')
+                    ? rawRedirectTo
+                    : null;
             let targetPath = redirectTo || '/dashboard';
 
             if (!redirectTo) {
@@ -185,5 +189,19 @@ export default function LoginPage() {
 
 
         </div>
+    );
+}
+
+export default function LoginPage() {
+    return (
+        <Suspense
+            fallback={
+                <div className="min-h-[320px] flex items-center justify-center">
+                    <div className="w-8 h-8 border-4 border-primary border-t-transparent rounded-full animate-spin" />
+                </div>
+            }
+        >
+            <LoginForm />
+        </Suspense>
     );
 }

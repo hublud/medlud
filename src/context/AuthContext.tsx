@@ -237,7 +237,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await supabase.auth.signInWithOAuth({
             provider: 'google',
             options: {
-                redirectTo: window.location.origin
+                redirectTo: `${window.location.origin}/auth/callback`
             }
         });
     };
@@ -326,6 +326,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             setProfile(null);
             setUser(null);
             setSession(null);
+            profileFetchedFor.current = null;
+            fetchingProfile.current = null;
             console.log('✅ Local auth state cleared');
         } catch (err) {
             console.error('❌ Signout error:', err);
@@ -333,6 +335,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             setProfile(null);
             setUser(null);
             setSession(null);
+            profileFetchedFor.current = null;
+            fetchingProfile.current = null;
         }
     };
 

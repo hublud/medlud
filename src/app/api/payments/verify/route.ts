@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
-import { broadcastNewConsultation } from '@/lib/notifications';
+import { broadcastNewConsultation, notifyAppointmentConfirmed } from '@/lib/notifications';
 
 export async function POST(req: Request) {
     try {
@@ -17,7 +17,7 @@ export async function POST(req: Request) {
 
         // Verify with Flutterwave using tx_ref
         const response = await fetch(
-            `https://api.flutterwave.com/v3/transactions/verify_by_reference?tx_ref=${reference}`,
+            `https://api.flutterwave.com/v3/transactions/verify_by_reference?tx_ref=${encodeURIComponent(reference)}`,
             {
                 headers: { Authorization: `Bearer ${secret}` },
             }
@@ -33,13 +33,13 @@ export async function POST(req: Request) {
         }
 
         const txData = data.data;
-        // Flutterwave stores custom metadata in data.meta
         const rawMeta = txData.meta || {};
 
         const user_id = rawMeta.user_id;
-        const purpose = rawMeta.purpose;
+        const rawPurpose = rawMeta.purpose;
+        const purpose = rawPurpose === 'consultation' ? 'appointment_payment' : rawPurpose;
         const consultation_id = rawMeta.consultation_id;
-        const appointment_id = rawMeta.appointment_id; // Case for regular appointments
+        const appointment_id = rawMeta.appointment_id;
 
         if (!user_id) {
             console.error('Payment verify: user_id missing from meta', rawMeta);
@@ -51,14 +51,18 @@ export async function POST(req: Request) {
             .from('wallet_transactions')
             .select('id')
             .eq('reference_id', reference)
-            .single();
+            .maybeSingle();
 
         if (existingTx) {
             return NextResponse.json({ status: 'already_processed', message: 'Payment already applied' });
         }
 
-        // Flutterwave returns amount in Naira directly
-        const amountNaira = txData.amount;
+        const amountNaira = Number(txData.amount);
+        const currency = (txData.currency || 'NGN').toUpperCase();
+
+        if (currency !== 'NGN' || !Number.isFinite(amountNaira) || amountNaira <= 0) {
+            return NextResponse.json({ error: 'Invalid payment currency or amount' }, { status: 400 });
+        }
 
         if (purpose === 'consultation_payment' && consultation_id) {
             // Directly activate consultation (no wallet intermediary)
@@ -69,6 +73,11 @@ export async function POST(req: Request) {
                 .single();
 
             if (consultation) {
+                const expectedPrice = Number((consultation as any).price || 0);
+                if (expectedPrice > 0 && amountNaira < expectedPrice) {
+                    return NextResponse.json({ error: 'Paid amount is less than consultation fee' }, { status: 400 });
+                }
+
                 const { data: settings } = await supabaseAdmin.from('platform_settings').select('commission_percentage').single();
                 const commissionPct = (settings as any)?.commission_percentage || 20;
                 const commissionAmount = (amountNaira * commissionPct) / 100;
@@ -95,20 +104,85 @@ export async function POST(req: Request) {
             return NextResponse.json({ status: 'success', purpose: 'consultation_payment', consultation_id });
 
         } else if (purpose === 'appointment_payment' && appointment_id) {
-            // Activate professional appointment (chat case)
-            const { error: updateError } = await supabaseAdmin
+            const { data: appointment, error: aptFetchErr } = await (supabaseAdmin as any)
+                .from('appointments')
+                .select('*')
+                .eq('id', appointment_id)
+                .maybeSingle();
+
+            if (aptFetchErr || !appointment) {
+                return NextResponse.json({ error: 'Appointment not found' }, { status: 404 });
+            }
+
+            const expectedPrice = Number(appointment.agreed_price_ngn || 0);
+            if (expectedPrice > 0 && amountNaira < expectedPrice) {
+                return NextResponse.json({ error: 'Paid amount is less than the consultation fee' }, { status: 400 });
+            }
+
+            // Determine duration from metadata -> appointment -> provider_services -> default 20m
+            let durationMinutes = Number(rawMeta.duration_minutes || appointment.duration_minutes || 0);
+            if (!durationMinutes && appointment.service_id) {
+                const { data: svc } = await (supabaseAdmin as any)
+                    .from('provider_services')
+                    .select('duration_minutes')
+                    .eq('id', appointment.service_id)
+                    .maybeSingle();
+                durationMinutes = Number(svc?.duration_minutes || 0);
+            }
+            if (!durationMinutes || durationMinutes <= 0) durationMinutes = 20;
+
+            // 1. Confirm & mark appointment as paid
+            const { error: updateError } = await (supabaseAdmin as any)
                 .from('appointments')
                 .update({
-                    status: 'PENDING',
-                    updated_at: new Date().toISOString()
+                    status: 'confirmed',
+                    payment_status: 'paid',
+                    updated_at: new Date().toISOString(),
                 })
                 .eq('id', appointment_id);
 
             if (updateError) {
-                console.error('Failed to activate appointment:', updateError);
-                return NextResponse.json({ error: 'Failed to activate appointment' }, { status: 500 });
+                console.error('Failed to confirm appointment:', updateError);
+                return NextResponse.json({ error: 'Failed to confirm appointment' }, { status: 500 });
             }
 
+            // 2. Mark consultation link as booked/paid if applicable
+            if (appointment.consultation_link_id) {
+                await (supabaseAdmin as any)
+                    .from('consultation_links')
+                    .update({
+                        status: 'booked',
+                        payment_status: 'paid',
+                        appointment_id: appointment.id,
+                    })
+                    .eq('id', appointment.consultation_link_id);
+            }
+
+            // 3. Create the live telemedicine session row ONLY AFTER payment is confirmed
+            const consultationPayload: Record<string, any> = {
+                id: appointment.id,
+                user_id: appointment.user_id,
+                doctor_id: appointment.doctor_id,
+                consultation_type: (appointment.type || 'video').toLowerCase(),
+                status: 'active',
+                price: expectedPrice || amountNaira,
+                commission_amount: Number(appointment.platform_commission_ngn || 0),
+                doctor_amount: Number(appointment.provider_earnings_ngn || 0),
+                duration_minutes: durationMinutes,
+            };
+
+            const { error: upsertErr } = await (supabaseAdmin as any)
+                .from('consultations')
+                .upsert(consultationPayload, { onConflict: 'id' });
+
+            if (upsertErr && /duration_minutes/i.test(upsertErr.message || '')) {
+                delete consultationPayload.duration_minutes;
+                await (supabaseAdmin as any)
+                    .from('consultations')
+                    .upsert(consultationPayload, { onConflict: 'id' });
+            }
+
+            // 4. Record idempotent transaction
             await supabaseAdmin.from('wallet_transactions').insert({
                 user_id,
                 type: 'consultation_payment',
@@ -117,7 +191,15 @@ export async function POST(req: Request) {
                 reference_id: reference,
             });
 
-            return NextResponse.json({ status: 'success', purpose: 'appointment_payment', appointment_id });
+            // 5. Email BOTH patient & doctor with date, time, duration, calendar link & direct workspace/session links
+            await notifyAppointmentConfirmed(appointment_id, durationMinutes);
+
+            return NextResponse.json({
+                status: 'success',
+                purpose: 'appointment_payment',
+                appointment_id,
+                duration_minutes: durationMinutes,
+            });
 
         } else if (purpose === 'wallet_funding') {
             // Top up wallet - insert transaction record first

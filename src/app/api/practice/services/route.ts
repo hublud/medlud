@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
+import { getAuthenticatedUser } from '@/lib/auth-server';
 
 export async function GET(req: NextRequest) {
   try {
@@ -22,6 +23,11 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    const auth = await getAuthenticatedUser(req);
+    if (!auth.user) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+
     const body = await req.json();
     const {
       provider_id,
@@ -40,8 +46,15 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Missing required service fields' }, { status: 400 });
     }
 
+    if (auth.user.id !== provider_id && auth.role !== 'admin') {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+
     // Nurses can only offer admin-approved services; default is_admin_approved to false for nurse-created unless admin approves
     const is_admin_approved = provider_type === 'doctor' ? true : false;
+
+    const parsedDuration = Number(duration_minutes);
+    const validDuration = Number.isFinite(parsedDuration) && parsedDuration > 0 ? Math.min(Math.round(parsedDuration), 240) : 20;
 
     const { data, error } = await (supabaseAdmin as any)
       .from('provider_services')
@@ -53,7 +66,7 @@ export async function POST(req: NextRequest) {
         consultation_type,
         price_ngn: Number(price_ngn),
         promo_price_ngn: promo_price_ngn ? Number(promo_price_ngn) : null,
-        duration_minutes: Number(duration_minutes),
+        duration_minutes: validDuration,
         is_enabled,
         is_published,
         is_admin_approved,
@@ -70,12 +83,40 @@ export async function POST(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
+    const auth = await getAuthenticatedUser(req);
+    if (!auth.user) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+
     const body = await req.json();
     const { id, ...updates } = body;
     if (!id) return NextResponse.json({ error: 'Service id is required' }, { status: 400 });
 
-    // Never allow provider to self-approve restricted services
-    delete updates.is_admin_approved;
+    const { data: existing } = await (supabaseAdmin as any)
+      .from('provider_services')
+      .select('provider_id')
+      .eq('id', id)
+      .maybeSingle();
+
+    if (!existing) {
+      return NextResponse.json({ error: 'Service not found' }, { status: 404 });
+    }
+
+    if (existing.provider_id !== auth.user.id && auth.role !== 'admin') {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+
+    // Never allow provider to self-approve restricted services or reassign ownership
+    if (auth.role !== 'admin') {
+      delete updates.is_admin_approved;
+      delete updates.provider_id;
+    }
+
+    if (updates.duration_minutes !== undefined) {
+      const parsedDuration = Number(updates.duration_minutes);
+      updates.duration_minutes =
+        Number.isFinite(parsedDuration) && parsedDuration > 0 ? Math.min(Math.round(parsedDuration), 240) : 20;
+    }
 
     const { data, error } = await (supabaseAdmin as any)
       .from('provider_services')
@@ -93,9 +134,28 @@ export async function PATCH(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
+    const auth = await getAuthenticatedUser(req);
+    if (!auth.user) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');
     if (!id) return NextResponse.json({ error: 'Service id is required' }, { status: 400 });
+
+    const { data: existing } = await (supabaseAdmin as any)
+      .from('provider_services')
+      .select('provider_id')
+      .eq('id', id)
+      .maybeSingle();
+
+    if (!existing) {
+      return NextResponse.json({ error: 'Service not found' }, { status: 404 });
+    }
+
+    if (existing.provider_id !== auth.user.id && auth.role !== 'admin') {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
 
     const { error } = await (supabaseAdmin as any)
       .from('provider_services')

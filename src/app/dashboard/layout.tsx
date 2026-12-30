@@ -12,7 +12,7 @@ export default function DashboardLayout({
 }) {
     const router = useRouter();
     const pathname = usePathname();
-    const { user, profile, loading } = useAuth();
+    const { user, profile, loading, signOut } = useAuth();
 
     useEffect(() => {
         if (!loading) {
@@ -42,14 +42,28 @@ export default function DashboardLayout({
             } else if (userRole === 'admin') {
                 console.log('[DashboardLayout] Admin detected on user dashboard, redirecting to admin panel');
                 router.push('/admin');
-            } else if (userRole === 'partner' && pathname === '/dashboard') {
-                if (profile?.facility_staff) {
-                    console.log('[DashboardLayout] Partner with SaaS staff access detected on /dashboard, redirecting to SaaS dashboard');
-                    router.push('/saas/dashboard');
-                } else {
-                    console.log('[DashboardLayout] Partner detected on /dashboard, redirecting to partner dashboard');
-                    router.push('/dashboard/partner');
+            } else if ((pathname === '/dashboard' || pathname === '/dashboard/patient') && userRole !== 'patient') {
+                if (userRole === 'doctor') {
+                    router.replace('/dashboard/doctor');
+                } else if (userRole === 'nurse') {
+                    router.replace('/dashboard/nurse');
+                } else if (['nurse-assistant', 'mental-health'].includes(userRole)) {
+                    router.replace('/dashboard/staff');
+                } else if (userRole === 'partner') {
+                    router.replace('/dashboard/partner');
                 }
+            } else if (pathname.startsWith('/dashboard/doctor') && userRole !== 'doctor') {
+                router.replace('/dashboard');
+            } else if (pathname.startsWith('/dashboard/nurse') && userRole !== 'nurse') {
+                router.replace('/dashboard');
+            } else if (pathname.startsWith('/dashboard/partner') && userRole !== 'partner') {
+                router.replace('/dashboard');
+            } else if (
+                pathname.startsWith('/dashboard/staff') &&
+                !['doctor', 'nurse', 'nurse-assistant', 'mental-health'].includes(userRole) &&
+                !profile?.facility_staff
+            ) {
+                router.replace('/dashboard');
             } else if (profile && profile.onboarding_completed === false && profile.role === 'patient' && !isStaffOrAdmin) {
                 // Only redirect to onboarding if NOT staff/admin AND onboarding not completed
                 let currentStep = profile.onboarding_step || 'health-profile';
@@ -106,6 +120,19 @@ export default function DashboardLayout({
                             >
                                 Refresh Page
                             </Button>
+                            {user && (
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={async () => {
+                                        await signOut();
+                                        router.push('/login');
+                                    }}
+                                    className="w-full"
+                                >
+                                    Sign Out
+                                </Button>
+                            )}
                             <p className="text-[10px] text-text-secondary">
                                 If you're stuck here, try clearing your browser cache or logging out and back in.
                             </p>

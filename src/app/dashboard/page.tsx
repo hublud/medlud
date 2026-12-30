@@ -171,56 +171,56 @@ export default function PatientDashboardPage() {
   };
 
   return (
-    <div className="min-h-screen bg-background pb-20">
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 space-y-8">
+    <div className="min-h-screen bg-background pb-20 overflow-x-hidden">
+      <div className="max-w-5xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-6 sm:space-y-8">
         {/* HEADER */}
-        <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 sm:p-6 rounded-2xl border border-border shadow-sm">
-          <div>
-            <h1 className="text-2xl sm:text-3xl font-bold text-text-primary">
+        <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-4 sm:p-6 rounded-2xl border border-border shadow-sm">
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-3xl font-bold text-text-primary break-words">
               Hello, {patientName} 👋
             </h1>
-            <p className="text-sm text-text-secondary mt-1">
+            <p className="text-xs sm:text-sm text-text-secondary mt-1">
               Your healthcare, consultations and appointments — all in one place.
             </p>
           </div>
 
-          <div className="flex items-center gap-3 self-start sm:self-center">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary/10 text-primary text-xs font-mono font-semibold">
-              <ShieldCheck size={14} /> MED ID: {medId}
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary/10 text-primary text-[11px] sm:text-xs font-mono font-semibold">
+              <ShieldCheck size={14} className="shrink-0" /> MED ID: {medId}
             </span>
             <Link
               href="/dashboard/appointments"
-              className="p-2.5 rounded-xl border border-border text-text-secondary hover:text-primary hover:border-primary/40 transition-colors"
+              className="p-2.5 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-border text-text-secondary hover:text-primary hover:border-primary/40 transition-colors"
               title="Notifications"
             >
               <Bell size={18} />
             </Link>
             <Link
               href="/dashboard/profile"
-              className="flex items-center gap-2 px-3 py-2 rounded-xl border border-border text-sm font-medium text-text-primary hover:border-primary/40 transition-colors"
+              className="flex items-center gap-2 px-3 py-2 min-h-[40px] rounded-xl border border-border text-sm font-medium text-text-primary hover:border-primary/40 transition-colors"
             >
               <User size={16} className="text-primary" />
-              <span className="hidden sm:inline">Profile</span>
+              <span>Profile</span>
             </Link>
           </div>
         </header>
 
         {/* PRIMARY MARKETPLACE ACTION */}
         <section>
-          <div className="bg-white rounded-2xl border border-border p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:border-primary/40 transition-colors">
-            <div className="flex items-start gap-4">
-              <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                <Stethoscope size={24} />
+          <div className="bg-white rounded-2xl border border-border p-4 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:border-primary/40 transition-colors">
+            <div className="flex items-start gap-3 sm:gap-4 min-w-0">
+              <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                <Stethoscope size={22} />
               </div>
-              <div>
-                <h2 className="text-lg font-bold text-text-primary">Find a Doctor, Nurse, or Specialist</h2>
-                <p className="text-sm text-text-secondary mt-1">
+              <div className="min-w-0">
+                <h2 className="text-base sm:text-lg font-bold text-text-primary">Find a Doctor, Nurse, or Specialist</h2>
+                <p className="text-xs sm:text-sm text-text-secondary mt-1">
                   Browse verified doctors, nurses, and midwives, compare services, and book a consultation.
                 </p>
               </div>
             </div>
-            <Link href="/find-doctor" className="shrink-0">
-              <Button variant="primary" className="w-full sm:w-auto flex items-center justify-center gap-2">
+            <Link href="/find-doctor" className="shrink-0 w-full sm:w-auto">
+              <Button variant="primary" className="w-full sm:w-auto min-h-[44px] flex items-center justify-center gap-2">
                 Find a Provider <ArrowRight size={16} />
               </Button>
             </Link>
@@ -228,15 +228,15 @@ export default function PatientDashboardPage() {
 
           <form onSubmit={handleOpenInvite} className="mt-3 bg-white rounded-2xl border border-border p-4 shadow-sm flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
             <div className="flex items-center gap-2 text-xs font-semibold text-text-secondary shrink-0">
-              <Link2 size={16} className="text-primary" /> Have a Doctor&apos;s Consultation Link?
+              <Link2 size={16} className="text-primary shrink-0" /> Have a Doctor&apos;s Consultation Link?
             </div>
             <input
               value={inviteInput}
               onChange={(e) => setInviteInput(e.target.value)}
               placeholder="Paste consultation link or code..."
-              className="flex-1 px-3 py-2 rounded-xl border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
+              className="flex-1 min-h-[42px] px-3 py-2 rounded-xl border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
             />
-            <Button type="submit" variant="outline" size="sm" className="shrink-0">
+            <Button type="submit" variant="outline" size="sm" className="shrink-0 min-h-[42px] w-full sm:w-auto">
               Open Link
             </Button>
           </form>
@@ -270,38 +270,60 @@ export default function PatientDashboardPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {upcoming.map((apt) => (
-                <div key={apt.id} className="bg-white rounded-2xl border border-border p-5 shadow-sm flex flex-col justify-between gap-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <h3 className="font-bold text-text-primary">{apt.title || 'Medical Consultation'}</h3>
-                      <p className="text-xs text-text-secondary capitalize mt-0.5 flex items-center gap-1.5">
-                        {apt.type === 'video' && <Video size={13} className="text-secondary" />}
-                        {apt.type === 'audio' && <Phone size={13} className="text-primary" />}
-                        {apt.type === 'chat' && <MessageSquare size={13} className="text-amber-600" />}
-                        {apt.type || 'Consultation'}
-                      </p>
-                      {apt.date && (
-                        <p className="text-xs text-text-secondary flex items-center gap-1 mt-2">
-                          <Clock size={13} /> {new Date(apt.date).toLocaleString()}
+              {upcoming.map((apt) => {
+                const isUnpaid =
+                  (apt.status || '').toLowerCase() === 'awaiting_payment' ||
+                  (apt.payment_status || '').toLowerCase() === 'unpaid';
+                return (
+                  <div key={apt.id} className="bg-white rounded-2xl border border-border p-4 sm:p-5 shadow-sm flex flex-col justify-between gap-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <h3 className="font-bold text-text-primary text-sm sm:text-base break-words">{apt.title || 'Medical Consultation'}</h3>
+                        <p className="text-xs text-text-secondary capitalize mt-0.5 flex flex-wrap items-center gap-1.5">
+                          {apt.type === 'video' && <Video size={13} className="text-secondary" />}
+                          {apt.type === 'audio' && <Phone size={13} className="text-primary" />}
+                          {apt.type === 'chat' && <MessageSquare size={13} className="text-amber-600" />}
+                          <span>{apt.type || 'Consultation'}</span>
+                          {apt.duration_minutes ? <span>• {apt.duration_minutes} mins</span> : null}
                         </p>
+                        {apt.date && (
+                          <p className="text-xs text-text-secondary flex items-center gap-1 mt-2">
+                            <Clock size={13} className="shrink-0" /> {new Date(apt.date).toLocaleString()}
+                          </p>
+                        )}
+                      </div>
+                      <span
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold capitalize shrink-0 ${
+                          isUnpaid ? 'bg-amber-100 text-amber-800' : 'bg-primary/10 text-primary'
+                        }`}
+                      >
+                        {isUnpaid ? 'Awaiting Payment' : apt.status || 'Confirmed'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 pt-3 border-t border-border">
+                      <Link href={`/dashboard/appointments/${apt.id}`} className="w-full">
+                        <Button variant="outline" size="sm" className="w-full min-h-[42px]">
+                          View Details
+                        </Button>
+                      </Link>
+                      {isUnpaid ? (
+                        <Link href={`/dashboard/appointments/${apt.id}`} className="w-full">
+                          <Button variant="primary" size="sm" className="w-full min-h-[42px]">
+                            Pay Now
+                          </Button>
+                        </Link>
+                      ) : (
+                        <Link href={`/dashboard/telemedicine/session/${apt.id}`} className="w-full">
+                          <Button variant="primary" size="sm" className="w-full min-h-[42px]">
+                            Join Session
+                          </Button>
+                        </Link>
                       )}
                     </div>
-                    <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-primary/10 text-primary capitalize">
-                      {apt.status || 'Confirmed'}
-                    </span>
                   </div>
-
-                  <div className="flex items-center gap-2 pt-3 border-t border-border">
-                    <Link href={`/dashboard/appointments/${apt.id}`} className="flex-1">
-                      <Button variant="outline" size="sm" className="w-full">View Details</Button>
-                    </Link>
-                    <Link href={`/dashboard/telemedicine/session/${apt.id}`} className="flex-1">
-                      <Button variant="primary" size="sm" className="w-full">Join Consultation</Button>
-                    </Link>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>

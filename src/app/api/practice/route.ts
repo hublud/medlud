@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabase, supabaseAdmin } from '@/lib/supabase';
+import { getAuthenticatedUser } from '@/lib/auth-server';
 
 export async function GET(req: NextRequest) {
   try {
@@ -36,6 +37,11 @@ export async function GET(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
+    const auth = await getAuthenticatedUser(req);
+    if (!auth.user) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+
     const body = await req.json();
     const { provider_id, ...updates } = body;
 
@@ -43,9 +49,15 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: 'provider_id is required' }, { status: 400 });
     }
 
+    if (auth.user.id !== provider_id && auth.role !== 'admin') {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+
     // Never allow providers to modify custom_commission_rate or is_verified
-    delete updates.custom_commission_rate;
-    delete updates.is_verified;
+    if (auth.role !== 'admin') {
+      delete updates.custom_commission_rate;
+      delete updates.is_verified;
+    }
 
     const { data, error } = await (supabaseAdmin as any)
       .from('provider_practices')

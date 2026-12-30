@@ -46,9 +46,13 @@ export default function DoctorRateCardPage() {
     if (!userId) return;
     setSaving(true);
     try {
+      const { data: { session } } = await supabase.auth.getSession();
       const res = await fetch('/api/practice/services', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+        },
         body: JSON.stringify({
           provider_id: userId,
           provider_type: 'doctor',
@@ -74,9 +78,13 @@ export default function DoctorRateCardPage() {
 
   const togglePublish = async (svc: any) => {
     if (!userId) return;
+    const { data: { session } } = await supabase.auth.getSession();
     await fetch('/api/practice/services', {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+      },
       body: JSON.stringify({ id: svc.id, is_published: !svc.is_published }),
     });
     await loadServices(userId);
@@ -84,7 +92,11 @@ export default function DoctorRateCardPage() {
 
   const deleteService = async (id: string) => {
     if (!userId) return;
-    await fetch(`/api/practice/services?id=${id}`, { method: 'DELETE' });
+    const { data: { session } } = await supabase.auth.getSession();
+    await fetch(`/api/practice/services?id=${id}`, {
+      method: 'DELETE',
+      headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {},
+    });
     await loadServices(userId);
   };
 

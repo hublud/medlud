@@ -30,7 +30,7 @@ export default function OnboardingLayout({
         // 2. If logged in, handle routing dynamically based on profile
         if (user && profile) {
             const redirectPath = getRedirectPath(profile);
-            const preAuthPages = ['/welcome', '/account-type', '/login', '/signup', '/verify-email', '/basic-info'];
+            const preAuthPages = ['/welcome', '/account-type', '/login', '/verify-email', '/basic-info'];
 
             // Redirect away from pre-auth pages if logged in
             if (preAuthPages.includes(pathname)) {
@@ -51,9 +51,12 @@ export default function OnboardingLayout({
 
             // Show welcome toast on step pages once on first load
             if (profile.onboarding_completed !== true) {
-                setShowWelcome(true);
-                const timer = setTimeout(() => setShowWelcome(false), 4000);
-                return () => clearTimeout(timer);
+                const showTimer = setTimeout(() => setShowWelcome(true), 0);
+                const hideTimer = setTimeout(() => setShowWelcome(false), 4000);
+                return () => {
+                    clearTimeout(showTimer);
+                    clearTimeout(hideTimer);
+                };
             }
         }
     }, [user, profile, loading, pathname, router]);
