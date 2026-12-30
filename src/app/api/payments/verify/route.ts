@@ -46,6 +46,45 @@ export async function POST(req: Request) {
             );
         }
 
+        // Send branded Medlud Payment & Session Confirmation email
+        const customerEmail = data.data?.customer?.email;
+        const paidNgn = Math.round((Number(data.data?.amount) || 0) / 100);
+        const aptId = data.data?.metadata?.appointment_id;
+        if (customerEmail && aptId && process.env.RESEND_API_KEY) {
+            const joinUrl = `https://medlud.com/dashboard/appointments/${aptId}?payment=verify&trxref=${encodeURIComponent(reference)}&reference=${encodeURIComponent(reference)}`;
+            await resend.emails.send({
+                from: FROM_EMAIL,
+                to: customerEmail,
+                subject: `Payment Confirmed (₦${paidNgn.toLocaleString()}) — Your Medlud Consultation`,
+                html: `
+                  <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #0f172a; line-height: 1.6; border: 1px solid #e5e7eb; border-radius: 12px; overflow: hidden;">
+                    <div style="background-color: #1B8E5A; padding: 24px; color: #ffffff;">
+                      <h2 style="margin: 0; font-size: 22px;">Medlud</h2>
+                      <p style="margin: 4px 0 0; font-size: 12px; color: #D4AF37; font-weight: bold;">Empowering Healthcare Through Intelligence</p>
+                    </div>
+                    <div style="padding: 24px;">
+                      <h3 style="margin-top: 0; color: #0f172a;">Payment &amp; Booking Confirmed</h3>
+                      <p>Your consultation payment has been confirmed. Here are your session details:</p>
+                      <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px; margin: 16px 0;">
+                        <p style="margin: 4px 0;"><strong>Amount Paid:</strong> ₦${paidNgn.toLocaleString()}</p>
+                        <p style="margin: 4px 0;"><strong>Reference:</strong> ${reference}</p>
+                        <p style="margin: 4px 0;"><strong>Session ID:</strong> ${aptId}</p>
+                      </div>
+                      <div style="text-align: center; margin: 28px 0;">
+                        <a href="${joinUrl}" style="background-color: #1B8E5A; color: #ffffff; padding: 14px 28px; text-decoration: none; border-radius: 10px; font-weight: bold; display: inline-block;">
+                          Join Consultation Session
+                        </a>
+                      </div>
+                      <p style="font-size: 12px; color: #64748b;">Thank you for choosing Medlud.</p>
+                    </div>
+                  </div>
+                `,
+            }).catch((e) => console.error('Confirmation email error:', e));
+        }
+                { status: 400 }
+            );
+        }
+
         const txData = data.data;
         const rawMeta = txData.meta || {};
 
