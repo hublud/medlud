@@ -92,7 +92,8 @@ export default function PatientDashboardPage() {
         .from('appointments')
         .select('*')
         .eq('user_id', user.id)
-        .order('date', { ascending: true });
+        .order('date', { ascending: false, nullsFirst: false })
+        .order('created_at', { ascending: false });
 
       const all = data || [];
       const upcomingStatuses = ['pending', 'confirmed', 'scheduled', 'awaiting_payment', 'in_progress', 'active'];
