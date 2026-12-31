@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { Button } from '@/components/ui/Button';
+import { formatAppointmentDateTime } from '@/utils/dateUtils';
 import { Calendar, Clock, Video, Phone, MessageSquare, ArrowLeft } from 'lucide-react';
 
 const TABS = ['All', 'Upcoming', 'Completed', 'Cancelled'];
@@ -34,14 +35,15 @@ export default function StaffAppointmentsPage() {
 
   const filtered = appointments.filter((a) => {
     const st = (a.status || '').toLowerCase();
-    if (tab === 'Upcoming') return ['pending', 'confirmed', 'scheduled', 'in_progress'].includes(st);
+    if (tab === 'Upcoming')
+      return ['pending', 'confirmed', 'scheduled', 'in_progress', 'active', 'awaiting_payment'].includes(st);
     if (tab === 'Completed') return st === 'completed';
     if (tab === 'Cancelled') return ['cancelled', 'refunded'].includes(st);
     return true;
   });
 
   return (
-    <div className="p-6 max-w-6xl mx-auto space-y-6">
+    <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-6 pb-20">
       <div>
         <Link href="/dashboard/doctor" className="inline-flex items-center gap-1.5 text-xs font-medium text-text-secondary hover:text-primary mb-2">
           <ArrowLeft size={14} /> Back to My Practice
@@ -50,7 +52,7 @@ export default function StaffAppointmentsPage() {
           <Calendar className="text-primary" /> My Appointments
         </h1>
         <p className="text-sm text-text-secondary mt-1">
-          Manage your scheduled and immediate patient consultations.
+          Manage your scheduled consultations and start live sessions at the booked time.
         </p>
       </div>
 
@@ -78,35 +80,61 @@ export default function StaffAppointmentsPage() {
         </div>
       ) : (
         <div className="bg-white rounded-2xl border border-border divide-y divide-border shadow-sm">
-          {filtered.map((apt) => (
-            <div key={apt.id} className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <div className="font-bold text-text-primary">{apt.title || 'Patient Consultation'}</div>
-                <div className="text-xs text-text-secondary flex items-center gap-3 mt-1">
-                  <span className="flex items-center gap-1">
-                    <Clock size={13} /> {apt.date ? new Date(apt.date).toLocaleString() : 'TBD'}
-                  </span>
-                  <span className="uppercase font-medium flex items-center gap-1">
-                    {apt.type === 'video' && <Video size={13} className="text-secondary" />}
-                    {apt.type === 'audio' && <Phone size={13} className="text-primary" />}
-                    {apt.type === 'chat' && <MessageSquare size={13} className="text-amber-600" />}
-                    {apt.type || 'Consultation'}
-                  </span>
-                  <span className="px-2 py-0.5 rounded-full bg-primary/10 text-primary font-semibold capitalize">
-                    {apt.status || 'Confirmed'}
-                  </span>
+          {filtered.map((apt) => {
+            const st = (apt.status || '').toLowerCase();
+            const isUnpaid = st === 'awaiting_payment' || (apt.payment_status || '').toLowerCase() === 'unpaid';
+            const isCompleted = ['completed', 'cancelled', 'refunded'].includes(st);
+            const isLive = ['active', 'in_progress'].includes(st);
+            const mode = (apt.type || '').toLowerCase();
+            return (
+              <div key={apt.id} className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <div className="font-bold text-text-primary">{apt.title || 'Patient Consultation'}</div>
+                  <div className="text-xs text-text-secondary flex flex-wrap items-center gap-3 mt-1">
+                    <span className="flex items-center gap-1">
+                      <Clock size={13} /> {apt.date ? formatAppointmentDateTime(apt.date) : 'TBD'}
+                    </span>
+                    <span className="uppercase font-medium flex items-center gap-1">
+                      {mode === 'video' && <Video size={13} className="text-secondary" />}
+                      {(mode === 'audio' || mode === 'voice') && <Phone size={13} className="text-primary" />}
+                      {mode === 'chat' && <MessageSquare size={13} className="text-amber-600" />}
+                      {apt.type || 'Consultation'}
+                    </span>
+                    {apt.duration_minutes ? <span>{apt.duration_minutes} mins</span> : null}
+                    <span
+                      className={`px-2 py-0.5 rounded-full font-semibold capitalize ${
+                        isUnpaid
+                          ? 'bg-amber-50 text-amber-800 border border-amber-200/70'
+                          : isLive
+                          ? 'bg-sky-50 text-sky-700 border border-sky-200/70'
+                          : 'bg-primary/10 text-primary'
+                      }`}
+                    >
+                      {isUnpaid ? 'Awaiting Payment' : isLive ? 'Live' : (apt.status || 'Confirmed').replace(/_/g, ' ')}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <Link href={`/dashboard/staff/appointments/${apt.id}`}>
+                    <Button variant="outline" size="sm">Open Workspace</Button>
+                  </Link>
+                  {!isCompleted && (
+                    isUnpaid ? (
+                      <Button variant="outline" size="sm" disabled className="opacity-60">
+                        Unpaid
+                      </Button>
+                    ) : (
+                      <Link href={`/dashboard/telemedicine/session/${apt.id}`}>
+                        <Button variant="primary" size="sm">
+                          {isLive ? 'Join Session' : 'Start Session'}
+                        </Button>
+                      </Link>
+                    )
+                  )}
                 </div>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <Link href={`/dashboard/staff/appointments/${apt.id}`}>
-                  <Button variant="outline" size="sm">Open Workspace</Button>
-                </Link>
-                <Link href={`/dashboard/telemedicine/session/${apt.id}`}>
-                  <Button variant="primary" size="sm">Join Session</Button>
-                </Link>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

@@ -38,6 +38,39 @@ export default function PatientDashboardPage() {
   const [recent, setRecent] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [inviteInput, setInviteInput] = useState('');
+  const [verifyingPayment, setVerifyingPayment] = useState(false);
+  const paymentVerifyRef = React.useRef(false);
+
+  // Fallback: if Paystack redirects back to /dashboard with reference/trxref, verify and send client straight to the paid session
+  useEffect(() => {
+    if (typeof window === 'undefined' || paymentVerifyRef.current) return;
+    const urlParams = new URLSearchParams(window.location.search);
+    const txRef = urlParams.get('trxref') || urlParams.get('reference') || urlParams.get('tx_ref');
+    if (!txRef) return;
+
+    paymentVerifyRef.current = true;
+    setVerifyingPayment(true);
+    (async () => {
+      try {
+        const res = await fetch('/api/payments/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ reference: txRef }),
+        });
+        const data = await res.json();
+        const targetId = data?.appointment_id || data?.consultation_id;
+        if (res.ok && targetId) {
+          router.replace(`/dashboard/telemedicine/session/${targetId}`);
+          return;
+        }
+        window.history.replaceState({}, '', '/dashboard');
+      } catch (err) {
+        console.error('Dashboard fallback payment verify error:', err);
+      } finally {
+        setVerifyingPayment(false);
+      }
+    })();
+  }, [router]);
 
   const handleOpenInvite = (e: React.FormEvent) => {
     e.preventDefault();
@@ -171,6 +204,12 @@ export default function PatientDashboardPage() {
   return (
     <div className="min-h-screen bg-background pb-20 overflow-x-hidden">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-8 space-y-7">
+        {verifyingPayment && (
+          <div className="rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 px-4 py-3 text-sm font-medium flex items-center gap-2.5">
+            <span className="w-4 h-4 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin shrink-0" />
+            Confirming your payment and opening your consultation session...
+          </div>
+        )}
         {/* HERO WELCOME BANNER */}
         <header className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-800 via-primary to-teal-600 text-white p-6 sm:p-8 shadow-lg shadow-primary/15">
           <div className="pointer-events-none absolute -top-16 -right-16 w-72 h-72 rounded-full bg-white/10 blur-3xl" />

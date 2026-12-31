@@ -4,24 +4,15 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import { Button } from '@/components/ui/Button';
-import { Calendar, ArrowLeft, Save, Clock } from 'lucide-react';
-
-const DEFAULT_DAYS = [
-  { day: 'Monday', enabled: true, start: '09:00', end: '17:00' },
-  { day: 'Tuesday', enabled: true, start: '09:00', end: '17:00' },
-  { day: 'Wednesday', enabled: true, start: '09:00', end: '17:00' },
-  { day: 'Thursday', enabled: true, start: '09:00', end: '17:00' },
-  { day: 'Friday', enabled: true, start: '09:00', end: '17:00' },
-  { day: 'Saturday', enabled: false, start: '10:00', end: '14:00' },
-  { day: 'Sunday', enabled: false, start: '10:00', end: '14:00' },
-];
+import { DEFAULT_AVAILABILITY_SCHEDULE, AvailabilityDay } from '@/utils/dateUtils';
+import { Calendar, ArrowLeft, Save, Clock, AlertCircle, CheckCircle2 } from 'lucide-react';
 
 export default function DoctorAvailabilityPage() {
   const [userId, setUserId] = useState<string | null>(null);
-  const [schedule, setSchedule] = useState(DEFAULT_DAYS);
+  const [schedule, setSchedule] = useState<AvailabilityDay[]>(DEFAULT_AVAILABILITY_SCHEDULE);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
     supabase.auth.getUser().then(async ({ data: { user } }) => {
@@ -37,7 +28,7 @@ export default function DoctorAvailabilityPage() {
     });
   }, []);
 
-  const updateDay = (index: number, field: string, value: any) => {
+  const updateDay = (index: number, field: keyof AvailabilityDay, value: any) => {
     setSchedule((prev) =>
       prev.map((item, i) => (i === index ? { ...item, [field]: value } : item))
     );
@@ -47,23 +38,35 @@ export default function DoctorAvailabilityPage() {
     e.preventDefault();
     if (!userId) return;
     setSaving(true);
-    setSavedMsg(null);
+    setFeedback(null);
     try {
+      const { data: { session } } = await supabase.auth.getSession();
       const res = await fetch('/api/practice/availability', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+        },
         body: JSON.stringify({ provider_id: userId, availability: schedule }),
       });
-      if (res.ok) {
-        setSavedMsg('Availability saved and synced with Practice Setup.');
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ type: 'error', text: data.error || 'Could not save availability.' });
+        return;
       }
+      setFeedback({
+        type: 'success',
+        text: 'Availability saved! Patients will pick from these slots when booking.',
+      });
+    } catch (err: any) {
+      setFeedback({ type: 'error', text: err.message || 'Could not save availability.' });
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <div className="p-6 max-w-4xl mx-auto space-y-6">
+    <div className="p-4 sm:p-6 max-w-4xl mx-auto space-y-6 pb-20">
       <div>
         <Link href="/dashboard/doctor/my-practice" className="inline-flex items-center gap-1.5 text-xs font-medium text-text-secondary hover:text-primary mb-2">
           <ArrowLeft size={14} /> Back to My Practice
@@ -72,7 +75,7 @@ export default function DoctorAvailabilityPage() {
           <Calendar className="text-primary" /> My Availability
         </h1>
         <p className="text-sm text-text-secondary mt-1">
-          Set the days of the week and hours patients can book consultations with you.
+          Set the days of the week and hours (WAT / GMT+1) patients can book consultations with you.
         </p>
       </div>
 
@@ -80,9 +83,20 @@ export default function DoctorAvailabilityPage() {
         <div className="bg-white rounded-2xl border border-border p-8 text-center text-text-secondary">Loading availability...</div>
       ) : (
         <form onSubmit={handleSave} className="bg-white rounded-2xl border border-border p-6 shadow-sm space-y-4">
-          {savedMsg && (
-            <div className="p-3 rounded-xl bg-primary/10 text-primary text-sm font-medium">
-              {savedMsg}
+          {feedback && (
+            <div
+              className={`p-3 rounded-xl text-sm font-medium flex items-center gap-2 border ${
+                feedback.type === 'success'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : 'bg-red-50 border-red-200 text-red-700'
+              }`}
+            >
+              {feedback.type === 'success' ? (
+                <CheckCircle2 size={16} className="shrink-0 text-emerald-600" />
+              ) : (
+                <AlertCircle size={16} className="shrink-0 text-red-500" />
+              )}
+              <span>{feedback.text}</span>
             </div>
           )}
 
@@ -123,7 +137,10 @@ export default function DoctorAvailabilityPage() {
             ))}
           </div>
 
-          <div className="pt-2">
+          <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
+            <Link href="/dashboard/doctor/rate-card" className="text-xs font-semibold text-primary hover:underline">
+              Also manage consultation services &amp; prices →
+            </Link>
             <Button type="submit" variant="primary" disabled={saving || !userId} className="flex items-center gap-2">
               <Save size={16} /> {saving ? 'Saving...' : 'Save Availability'}
             </Button>

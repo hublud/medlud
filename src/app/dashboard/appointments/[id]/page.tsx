@@ -148,11 +148,14 @@ const getExpirationStatus = () => {
                 } else {
                     setPaymentBanner({
                         type: 'success',
-                        text: 'Payment confirmed! Your consultation session is now ready.',
+                        text: 'Payment confirmed! Taking you to your consultation session...',
                     });
                     await fetchAppointmentDetails(params.id as string, true);
-                    // Clean query params without full reload
+                    // Clean query params and take client directly to the paid session room
                     window.history.replaceState({}, '', `/dashboard/appointments/${params.id}`);
+                    setTimeout(() => {
+                        router.replace(`/dashboard/telemedicine/session/${params.id}`);
+                    }, 1200);
                 }
             } catch {
                 setPaymentBanner({
@@ -180,7 +183,7 @@ const getExpirationStatus = () => {
                 body: JSON.stringify({
                     email: session?.user?.email,
                     purpose: 'appointment_payment',
-                    redirect_path: `/dashboard/appointments/${appointment.id}?payment=verify`,
+                    redirect_path: `/dashboard/telemedicine/session/${appointment.id}?payment=verify`,
                     metadata: {
                         user_id: session?.user?.id,
                         appointment_id: appointment.id,

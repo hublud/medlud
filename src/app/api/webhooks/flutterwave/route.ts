@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { notifyAppointmentConfirmed } from '@/lib/notifications';
+import { ensureConsultationRowForAppointment } from '@/lib/consultation-helpers';
 
 export async function POST(req: Request) {
     try {
@@ -102,28 +103,7 @@ export async function POST(req: Request) {
                         .eq('id', appointment.consultation_link_id);
                 }
 
-                const consultationPayload: Record<string, any> = {
-                    id: appointment.id,
-                    user_id: appointment.user_id,
-                    doctor_id: appointment.doctor_id,
-                    consultation_type: (appointment.type || 'video').toLowerCase(),
-                    status: 'active',
-                    price: expectedPrice || amountNaira,
-                    commission_amount: Number(appointment.platform_commission_ngn || 0),
-                    doctor_amount: Number(appointment.provider_earnings_ngn || 0),
-                    duration_minutes: durationMinutes,
-                };
-
-                const { error: upsertErr } = await (supabaseAdmin as any)
-                    .from('consultations')
-                    .upsert(consultationPayload, { onConflict: 'id' });
-
-                if (upsertErr && /duration_minutes/i.test(upsertErr.message || '')) {
-                    delete consultationPayload.duration_minutes;
-                    await (supabaseAdmin as any)
-                        .from('consultations')
-                        .upsert(consultationPayload, { onConflict: 'id' });
-                }
+                await ensureConsultationRowForAppointment(appointment, durationMinutes, 'active');
 
                 await supabaseAdmin.from('wallet_transactions').insert({
                     user_id,

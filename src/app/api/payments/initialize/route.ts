@@ -114,7 +114,7 @@ export async function POST(req: Request) {
             };
             redirectUrl = getSafeRedirectUrl(
                 appUrl,
-                redirect_path || `/dashboard/appointments/${appointment.id}?payment=verify`
+                redirect_path || `/dashboard/telemedicine/session/${appointment.id}?payment=verify`
             );
         } else if (finalUserId) {
             finalMeta.user_id = finalUserId;

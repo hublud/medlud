@@ -228,9 +228,17 @@ export default function DoctorDashboardOverviewPage() {
                           <span className="font-bold text-text-primary text-sm truncate">
                             {apt.title || 'Patient Consultation'}
                           </span>
-                          {isUnpaid && (
+                          {isUnpaid ? (
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200/70">
                               Awaiting Payment
+                            </span>
+                          ) : ['active', 'in_progress'].includes((apt.status || '').toLowerCase()) ? (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-50 text-sky-700 border border-sky-200/70">
+                              Live
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/70">
+                              Confirmed
                             </span>
                           )}
                         </div>
@@ -261,7 +269,9 @@ export default function DoctorDashboardOverviewPage() {
                       ) : (
                         <Link href={`/dashboard/telemedicine/session/${apt.id}`} className="w-full sm:w-auto">
                           <Button variant="primary" size="sm" className="w-full rounded-xl min-h-[38px]">
-                            Join
+                            {['active', 'in_progress'].includes((apt.status || '').toLowerCase())
+                              ? 'Join Session'
+                              : 'Start Session'}
                           </Button>
                         </Link>
                       )}

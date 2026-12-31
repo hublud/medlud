@@ -84,3 +84,80 @@ export function toDateTimeLocalMin(date: Date = new Date()): string {
     const pad = (n: number) => String(n).padStart(2, '0');
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
+
+export interface AvailabilityDay {
+    day: string;
+    enabled: boolean;
+    start: string; // "HH:MM" in WAT (GMT+1)
+    end: string;   // "HH:MM" in WAT (GMT+1)
+}
+
+export const DEFAULT_AVAILABILITY_SCHEDULE: AvailabilityDay[] = [
+    { day: 'Monday', enabled: true, start: '09:00', end: '17:00' },
+    { day: 'Tuesday', enabled: true, start: '09:00', end: '17:00' },
+    { day: 'Wednesday', enabled: true, start: '09:00', end: '17:00' },
+    { day: 'Thursday', enabled: true, start: '09:00', end: '17:00' },
+    { day: 'Friday', enabled: true, start: '09:00', end: '17:00' },
+    { day: 'Saturday', enabled: false, start: '10:00', end: '14:00' },
+    { day: 'Sunday', enabled: false, start: '10:00', end: '14:00' },
+];
+
+export const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+
+/**
+ * Returns today's YYYY-MM-DD date string in Africa/Lagos (WAT / UTC+1).
+ */
+export function getWatDateString(date: Date = new Date()): string {
+    const wat = new Date(date.getTime() + 60 * 60 * 1000);
+    return wat.toISOString().slice(0, 10);
+}
+
+/**
+ * Returns the weekday name (e.g. "Monday") for a YYYY-MM-DD string in WAT.
+ */
+export function getWatDayName(dateStr: string): string {
+    const parsed = new Date(`${dateStr}T12:00:00+01:00`);
+    if (Number.isNaN(parsed.getTime())) return '';
+    return WEEKDAY_NAMES[parsed.getUTCDay()];
+}
+
+/**
+ * Converts a YYYY-MM-DD date and HH:MM WAT wall-clock time to a UTC ISO string.
+ */
+export function buildWatIso(dateStr: string, hhmm: string): string {
+    const parsed = new Date(`${dateStr}T${hhmm}:00+01:00`);
+    return parsed.toISOString();
+}
+
+/**
+ * Converts "HH:MM" (24h) to "9:00 AM" / "2:30 PM".
+ */
+export function formatTime12h(hhmm: string): string {
+    const [hStr, mStr] = (hhmm || '00:00').split(':');
+    const h = Number(hStr);
+    const m = Number(mStr);
+    if (!Number.isFinite(h) || !Number.isFinite(m)) return hhmm;
+    const suffix = h >= 12 ? 'PM' : 'AM';
+    const hour12 = h % 12 === 0 ? 12 : h % 12;
+    return `${hour12}:${String(m).padStart(2, '0')} ${suffix}`;
+}
+
+/**
+ * Parses "HH:MM" into minutes since midnight.
+ */
+export function parseTimeToMinutes(hhmm: string): number {
+    const [hStr, mStr] = (hhmm || '').split(':');
+    const h = Number(hStr);
+    const m = Number(mStr);
+    if (!Number.isFinite(h) || !Number.isFinite(m)) return -1;
+    return h * 60 + m;
+}
+
+/**
+ * Formats minutes since midnight as "HH:MM".
+ */
+export function minutesToHHMM(totalMinutes: number): string {
+    const h = Math.floor(totalMinutes / 60);
+    const m = totalMinutes % 60;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}

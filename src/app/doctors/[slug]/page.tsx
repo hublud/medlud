@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { PublicNavbar } from '@/components/layout/PublicNavbar';
 import { Button } from '@/components/ui/Button';
+import { formatTime12h } from '@/utils/dateUtils';
 import {
   ShieldCheck,
   MapPin,
@@ -189,6 +190,31 @@ export default async function PublicPracticePage({
             )}
           </div>
         </div>
+
+        {/* Available Hours Preview */}
+        {Array.isArray(practice.checklist_progress?.availability) &&
+          practice.checklist_progress.availability.some((d: any) => d.enabled) && (
+            <div className="bg-white rounded-3xl border border-border p-6 sm:p-8 shadow-sm">
+              <h2 className="text-lg sm:text-xl font-bold text-text-primary flex items-center gap-2 mb-4">
+                <Calendar size={18} className="text-primary" /> Available Consultation Hours (WAT)
+              </h2>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                {practice.checklist_progress.availability
+                  .filter((d: any) => d.enabled)
+                  .map((d: any) => (
+                    <div
+                      key={d.day}
+                      className="rounded-2xl border border-border bg-emerald-50/40 px-3.5 py-3 text-sm"
+                    >
+                      <div className="font-bold text-text-primary">{d.day}</div>
+                      <div className="text-xs text-primary font-medium mt-0.5">
+                        {formatTime12h(d.start)} – {formatTime12h(d.end)}
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          )}
 
         {/* Rate Card & Booking */}
         <div className="bg-white rounded-3xl border border-border p-6 sm:p-8 shadow-sm">

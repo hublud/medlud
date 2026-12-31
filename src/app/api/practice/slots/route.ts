@@ -1,0 +1,187 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { supabaseAdmin } from '@/lib/supabase';
+import {
+  DEFAULT_AVAILABILITY_SCHEDULE,
+  AvailabilityDay,
+  getWatDateString,
+  getWatDayName,
+  buildWatIso,
+  formatTime12h,
+  parseTimeToMinutes,
+  minutesToHHMM,
+  parseAppointmentDate,
+} from '@/utils/dateUtils';
+import { isBlockingAppointment } from '@/lib/consultation-helpers';
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function resolveSchedule(raw: any): { schedule: AvailabilityDay[]; configured: boolean } {
+  if (Array.isArray(raw) && raw.length > 0) {
+    return { schedule: raw as AvailabilityDay[], configured: true };
+  }
+  return { schedule: DEFAULT_AVAILABILITY_SCHEDULE, configured: false };
+}
+
+export async function GET(req: NextRequest) {
+  try {
+    const { searchParams } = new URL(req.url);
+    const providerId = searchParams.get('providerId');
+    const requestedDate = searchParams.get('date');
+    const serviceId = searchParams.get('serviceId');
+    const durationParam = Number(searchParams.get('duration') || 0);
+
+    if (!providerId) {
+      return NextResponse.json({ error: 'providerId is required' }, { status: 400 });
+    }
+
+    const { data: practice, error: pracErr } = await (supabaseAdmin as any)
+      .from('provider_practices')
+      .select('provider_id, checklist_progress')
+      .eq('provider_id', providerId)
+      .maybeSingle();
+
+    if (pracErr || !practice) {
+      return NextResponse.json({ error: 'Provider practice not found' }, { status: 404 });
+    }
+
+    let durationMinutes = Number.isFinite(durationParam) && durationParam >= 5 ? Math.min(Math.round(durationParam), 240) : 0;
+    if (!durationMinutes && serviceId) {
+      const { data: svc } = await (supabaseAdmin as any)
+        .from('provider_services')
+        .select('duration_minutes')
+        .eq('id', serviceId)
+        .eq('provider_id', providerId)
+        .maybeSingle();
+      if (svc?.duration_minutes && Number(svc.duration_minutes) > 0) {
+        durationMinutes = Number(svc.duration_minutes);
+      }
+    }
+    if (!durationMinutes) durationMinutes = 30;
+
+    const { schedule, configured } = resolveSchedule(practice.checklist_progress?.availability);
+    const availabilitySet = Boolean(practice.checklist_progress?.availability_set) || configured;
+
+    const todayWat = getWatDateString();
+    const targetDate = requestedDate && DATE_RE.test(requestedDate) ? requestedDate : todayWat;
+
+    // Build next 14 days in WAT so patient UI can highlight open days immediately
+    const nextDates: Array<{ date: string; day_name: string; short_label: string; enabled: boolean }> = [];
+    const baseNoonUtc = new Date(`${todayWat}T12:00:00+01:00`).getTime();
+    for (let i = 0; i < 14; i++) {
+      const d = new Date(baseNoonUtc + i * 24 * 60 * 60 * 1000);
+      const dateStr = getWatDateString(d);
+      const dayName = getWatDayName(dateStr);
+      const dayCfg = schedule.find((s) => s.day.toLowerCase() === dayName.toLowerCase());
+      const shortLabel = d.toLocaleDateString('en-NG', {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+        timeZone: 'Africa/Lagos',
+      });
+      nextDates.push({
+        date: dateStr,
+        day_name: dayName,
+        short_label: shortLabel,
+        enabled: Boolean(dayCfg?.enabled),
+      });
+    }
+
+    const dayName = getWatDayName(targetDate);
+    const dayCfg = schedule.find((s) => s.day.toLowerCase() === dayName.toLowerCase());
+
+    if (!dayCfg || !dayCfg.enabled) {
+      return NextResponse.json({
+        date: targetDate,
+        day_name: dayName,
+        day_enabled: false,
+        duration_minutes: durationMinutes,
+        availability_configured: availabilitySet,
+        availability: schedule,
+        next_dates: nextDates,
+        slots: [],
+      });
+    }
+
+    const startMin = parseTimeToMinutes(dayCfg.start);
+    const endMin = parseTimeToMinutes(dayCfg.end);
+    if (startMin < 0 || endMin <= startMin) {
+      return NextResponse.json({
+        date: targetDate,
+        day_name: dayName,
+        day_enabled: false,
+        duration_minutes: durationMinutes,
+        availability_configured: availabilitySet,
+        availability: schedule,
+        next_dates: nextDates,
+        slots: [],
+      });
+    }
+
+    // Fetch existing appointments for this provider around targetDate
+    const windowStartIso = new Date(new Date(`${targetDate}T00:00:00+01:00`).getTime() - 4 * 60 * 60 * 1000).toISOString();
+    const windowEndIso = new Date(new Date(`${targetDate}T23:59:59+01:00`).getTime() + 4 * 60 * 60 * 1000).toISOString();
+
+    const { data: existingApts } = await (supabaseAdmin as any)
+      .from('appointments')
+      .select('id, date, status, payment_status, duration_minutes, created_at')
+      .eq('doctor_id', providerId)
+      .gte('date', windowStartIso)
+      .lte('date', windowEndIso);
+
+    const nowMs = Date.now();
+    const bookedRanges: Array<{ start: number; end: number }> = (existingApts || [])
+      .filter((a: any) => isBlockingAppointment(a, nowMs))
+      .map((a: any) => {
+        const parsed = parseAppointmentDate(a.date);
+        if (!parsed) return null;
+        const dur = Number(a.duration_minutes) > 0 ? Number(a.duration_minutes) : 30;
+        return {
+          start: parsed.getTime(),
+          end: parsed.getTime() + dur * 60 * 1000,
+        };
+      })
+      .filter(Boolean) as Array<{ start: number; end: number }>;
+
+    const slots: Array<{
+      time: string;
+      label: string;
+      iso: string;
+      available: boolean;
+      reason: 'past' | 'booked' | null;
+    }> = [];
+
+    const stepMin = durationMinutes;
+    for (let m = startMin; m + durationMinutes <= endMin; m += stepMin) {
+      const hhmm = minutesToHHMM(m);
+      const iso = buildWatIso(targetDate, hhmm);
+      const slotStartMs = new Date(iso).getTime();
+      const slotEndMs = slotStartMs + durationMinutes * 60 * 1000;
+
+      const isPast = slotStartMs <= nowMs + 60 * 1000;
+      const isBooked = bookedRanges.some((r) => slotStartMs < r.end && slotEndMs > r.start);
+
+      slots.push({
+        time: hhmm,
+        label: formatTime12h(hhmm),
+        iso,
+        available: !isPast && !isBooked,
+        reason: isPast ? 'past' : isBooked ? 'booked' : null,
+      });
+    }
+
+    return NextResponse.json({
+      date: targetDate,
+      day_name: dayName,
+      day_enabled: true,
+      window: { start: dayCfg.start, end: dayCfg.end },
+      duration_minutes: durationMinutes,
+      availability_configured: availabilitySet,
+      availability: schedule,
+      next_dates: nextDates,
+      slots,
+    });
+  } catch (err: any) {
+    console.error('[practice/slots] Error:', err);
+    return NextResponse.json({ error: err.message || 'Internal server error' }, { status: 500 });
+  }
+}

@@ -564,7 +564,9 @@ export default function CaseReviewPage() {
                                     </h3>
                                     <Link href={`/dashboard/telemedicine/session/${appointment.id}`}>
                                         <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white">
-                                            Join {(appointment.type || '').toLowerCase() === 'video' ? 'Video' : 'Audio'} Call
+                                            {['active', 'in_progress'].includes((appointment.status || '').toLowerCase())
+                                                ? `Join ${(appointment.type || '').toLowerCase() === 'video' ? 'Video' : 'Audio'} Call`
+                                                : `Start ${(appointment.type || '').toLowerCase() === 'video' ? 'Video' : 'Audio'} Session`}
                                         </Button>
                                     </Link>
                                 </div>

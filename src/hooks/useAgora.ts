@@ -7,9 +7,9 @@ import AgoraRTC, {
 } from 'agora-rtc-sdk-ng';
 
 export const useAgora = (appId: string | null) => {
-    // Use a ref for the client so it's available synchronously (avoids the 
-    // null-client race condition from using useState + useEffect for initialization)
     const clientRef = useRef<IAgoraRTCClient | null>(null);
+    const localAudioRef = useRef<IMicrophoneAudioTrack | null>(null);
+    const localVideoRef = useRef<ICameraVideoTrack | null>(null);
 
     const [localVideoTrack, setLocalVideoTrack] = useState<ICameraVideoTrack | null>(null);
     const [localAudioTrack, setLocalAudioTrack] = useState<IMicrophoneAudioTrack | null>(null);
@@ -19,10 +19,9 @@ export const useAgora = (appId: string | null) => {
         'DISCONNECTED' | 'CONNECTING' | 'CONNECTED' | 'RECONNECTING' | 'DISCONNECTING'
     >('DISCONNECTED');
 
-    // Create client once when appId is ready
     useEffect(() => {
         if (!appId) return;
-        if (clientRef.current) return; // Already created
+        if (clientRef.current) return;
 
         const agoraClient = AgoraRTC.createClient({ mode: 'rtc', codec: 'vp8' });
         clientRef.current = agoraClient;
@@ -36,80 +35,105 @@ export const useAgora = (appId: string | null) => {
 
         return () => {
             agoraClient.off('connection-state-change', handleStateChange);
-            // Don't call leave() here — leave() is handled explicitly by consumers
         };
     }, [appId]);
+
+    const cleanupLocalTracks = useCallback(() => {
+        if (localAudioRef.current) {
+            try {
+                localAudioRef.current.stop();
+                localAudioRef.current.close();
+            } catch {
+                // ignore cleanup errors
+            }
+            localAudioRef.current = null;
+        }
+        if (localVideoRef.current) {
+            try {
+                localVideoRef.current.stop();
+                localVideoRef.current.close();
+            } catch {
+                // ignore cleanup errors
+            }
+            localVideoRef.current = null;
+        }
+        setLocalAudioTrack(null);
+        setLocalVideoTrack(null);
+    }, []);
 
     const join = useCallback(
         async (channel: string, token: string, uid: number, type: string) => {
             if (!appId) throw new Error('Agora App ID not set');
 
-            // Lazily create client if it hasn't been created yet
             if (!clientRef.current) {
                 clientRef.current = AgoraRTC.createClient({ mode: 'rtc', codec: 'vp8' });
             }
 
             const client = clientRef.current;
 
-            // Guard against already-connected or mid-connection states
             if (client.connectionState === 'CONNECTED') {
-                console.warn('Agora: Already connected, skipping join');
+                setJoinState(true);
                 return;
             }
 
             if (client.connectionState !== 'DISCONNECTED') {
-                console.warn('Agora: Waiting, connection state is:', client.connectionState);
-                await client.leave();
+                try {
+                    await client.leave();
+                } catch {
+                    // ignore leave errors before reconnect
+                }
             }
 
-            // Set up remote user event handlers before joining
             client.removeAllListeners('user-published');
             client.removeAllListeners('user-unpublished');
             client.removeAllListeners('user-left');
 
             client.on('user-published', async (user, mediaType) => {
-                await client.subscribe(user, mediaType);
-                console.log('Agora: user-published:', user.uid, 'mediaType:', mediaType);
-                
-                setRemoteUsers(prev => {
-                    const exists = prev.some(u => u.uid === user.uid);
-                    if (exists) {
-                        return prev.map(u => u.uid === user.uid ? user : u);
-                    }
-                    return [...prev, user];
-                });
+                try {
+                    await client.subscribe(user, mediaType);
+                    console.log('Agora: user-published:', user.uid, 'mediaType:', mediaType);
 
-                if (mediaType === 'audio') {
-                    user.audioTrack?.play();
+                    setRemoteUsers((prev) => {
+                        const exists = prev.some((u) => u.uid === user.uid);
+                        if (exists) {
+                            return prev.map((u) => (u.uid === user.uid ? user : u));
+                        }
+                        return [...prev, user];
+                    });
+
+                    if (mediaType === 'audio') {
+                        user.audioTrack?.play();
+                    }
+                } catch (subErr) {
+                    console.error('Agora subscribe failed:', subErr);
                 }
             });
 
-            client.on('user-unpublished', (user, mediaType) => {
-                console.log('Agora: user-unpublished:', user.uid, 'mediaType:', mediaType);
-                // Keep the user in the active list but update the user object in state
-                setRemoteUsers(prev => prev.map(u => u.uid === user.uid ? user : u));
+            client.on('user-unpublished', (user) => {
+                setRemoteUsers((prev) => prev.map((u) => (u.uid === user.uid ? user : u)));
             });
 
             client.on('user-left', (user) => {
-                console.log('Agora: user-left:', user.uid);
-                setRemoteUsers(prev => prev.filter(u => u.uid !== user.uid));
+                setRemoteUsers((prev) => prev.filter((u) => u.uid !== user.uid));
             });
 
             try {
                 console.log('Agora: Joining channel:', channel, '| uid:', uid);
-
-                // Step 1: Join the channel FIRST and wait for it to complete
                 await client.join(appId, channel, token, uid);
-                console.log('Agora: Successfully joined channel');
 
-                // Step 2: Create media tracks AFTER join completes
+                // Seed any remote users already present (Agora also fires user-published)
+                if (client.remoteUsers && client.remoteUsers.length > 0) {
+                    setRemoteUsers([...client.remoteUsers]);
+                }
+
                 const audioTrack = await AgoraRTC.createMicrophoneAudioTrack().catch((err) => {
                     console.error('Audio track creation failed:', err);
-                    throw new Error('Could not access your microphone. Please check permissions.');
+                    throw new Error('Could not access your microphone. Please allow microphone permission and try again.');
                 });
+                localAudioRef.current = audioTrack;
                 setLocalAudioTrack(audioTrack);
 
-                let tracksToPublish: any[] = [audioTrack];
+                const tracksToPublish: any[] = [audioTrack];
 
                 if (type.toUpperCase() === 'VIDEO') {
                     const videoTrack = await AgoraRTC.createCameraVideoTrack().catch((err) => {
@@ -117,41 +141,35 @@ export const useAgora = (appId: string | null) => {
                         return null;
                     });
                     if (videoTrack) {
+                        localVideoRef.current = videoTrack;
                         setLocalVideoTrack(videoTrack);
                         tracksToPublish.push(videoTrack);
                     }
                 }
 
-                // Step 3: Publish ONLY after join is confirmed complete
                 await client.publish(tracksToPublish);
-                console.log('Agora: Published tracks successfully');
-
                 setJoinState(true);
-
             } catch (error: any) {
                 console.error('Agora Join/Publish Error:', error);
+                cleanupLocalTracks();
+                setRemoteUsers([]);
                 setJoinState(false);
+                if (client.connectionState !== 'DISCONNECTED') {
+                    try {
+                        await client.leave();
+                    } catch {
+                        // ignore
+                    }
+                }
                 throw error;
             }
         },
-        [appId]
+        [appId, cleanupLocalTracks]
     );
 
     const leave = useCallback(async () => {
-        console.log('Agora: Leaving channel...');
         const client = clientRef.current;
-
-        if (localAudioTrack) {
-            localAudioTrack.stop();
-            localAudioTrack.close();
-        }
-        if (localVideoTrack) {
-            localVideoTrack.stop();
-            localVideoTrack.close();
-        }
-
-        setLocalAudioTrack(null);
-        setLocalVideoTrack(null);
+        cleanupLocalTracks();
         setRemoteUsers([]);
         setJoinState(false);
 
@@ -160,10 +178,14 @@ export const useAgora = (appId: string | null) => {
             client.removeAllListeners('user-unpublished');
             client.removeAllListeners('user-left');
             if (client.connectionState !== 'DISCONNECTED') {
-                await client.leave();
+                try {
+                    await client.leave();
+                } catch {
+                    // ignore leave errors
+                }
             }
         }
-    }, [localAudioTrack, localVideoTrack]);
+    }, [cleanupLocalTracks]);
 
     return {
         localVideoTrack,

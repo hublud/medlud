@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Mic, MicOff, Video, VideoOff, PhoneOff, MoreVertical, ShieldAlert, User, Clock } from 'lucide-react';
-import { Button } from '@/components/ui/Button';
 
 interface LiveCallScreenProps {
     type: string;
     onEndCall: (transcript: string) => void;
     agora: any;
     maxDurationMinutes?: number;
+    isProvider?: boolean;
+    counterpartyName?: string;
 }
 
 export const LiveCallScreen: React.FC<LiveCallScreenProps> = ({
@@ -14,6 +15,8 @@ export const LiveCallScreen: React.FC<LiveCallScreenProps> = ({
     onEndCall,
     agora,
     maxDurationMinutes = 20,
+    isProvider = false,
+    counterpartyName,
 }) => {
     const [isMuted, setIsMuted] = useState(false);
     const [isVideoEnabled, setIsVideoEnabled] = useState(type.toUpperCase() === 'VIDEO');
@@ -35,7 +38,7 @@ export const LiveCallScreen: React.FC<LiveCallScreenProps> = ({
         transcriptRef.current = transcript;
     }, [transcript]);
 
-    // Call timer (enforces duration set by doctor in pricing list)
+    // Call timer (enforces duration set by doctor in rate card)
     useEffect(() => {
         const timer = setInterval(() => {
             setDuration((prev) => {
@@ -50,31 +53,39 @@ export const LiveCallScreen: React.FC<LiveCallScreenProps> = ({
         return () => clearInterval(timer);
     }, [maxSeconds, onEndCall]);
 
-    // Speech Recognition
+    // Speech Recognition (guarded so unsupported browsers or denied mic don't crash the call)
     useEffect(() => {
         if (typeof window !== 'undefined') {
             const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
             if (SpeechRecognition) {
-                const recognition = new SpeechRecognition();
-                recognition.continuous = true;
-                recognition.interimResults = false;
-                recognition.lang = 'en-US';
+                try {
+                    const recognition = new SpeechRecognition();
+                    recognition.continuous = true;
+                    recognition.interimResults = false;
+                    recognition.lang = 'en-US';
 
-                recognition.onresult = (event: any) => {
-                    let currentTranscript = '';
-                    for (let i = event.resultIndex; i < event.results.length; i++) {
-                        currentTranscript += event.results[i][0].transcript + ' ';
-                    }
-                    setTranscript((prev) => prev + currentTranscript);
-                };
+                    recognition.onresult = (event: any) => {
+                        let currentTranscript = '';
+                        for (let i = event.resultIndex; i < event.results.length; i++) {
+                            currentTranscript += event.results[i][0].transcript + ' ';
+                        }
+                        setTranscript((prev) => prev + currentTranscript);
+                    };
 
-                recognition.start();
-                recognitionRef.current = recognition;
+                    recognition.onerror = () => {
+                        // Silently ignore recognition errors so call stays active
+                    };
+
+                    recognition.start();
+                    recognitionRef.current = recognition;
+                } catch {
+                    // Ignore browsers that block concurrent recognition
+                }
             }
         }
         return () => {
             if (recognitionRef.current) {
-                try { recognitionRef.current.stop(); } catch (e) {}
+                try { recognitionRef.current.stop(); } catch {}
             }
         };
     }, []);
@@ -82,15 +93,31 @@ export const LiveCallScreen: React.FC<LiveCallScreenProps> = ({
     // Local Video Rendering
     useEffect(() => {
         if (agora.localVideoTrack && localVideoRef.current && isVideoEnabled) {
-            agora.localVideoTrack.play(localVideoRef.current);
+            try {
+                agora.localVideoTrack.play(localVideoRef.current);
+            } catch {
+                // ignore play errors
+            }
         }
     }, [agora.localVideoTrack, isVideoEnabled]);
 
-    // Remote Video Rendering (Simplification: assuming 1 doctor for now)
+    // Remote Video & Audio Rendering
     useEffect(() => {
         const remoteUser = agora.remoteUsers[0];
-        if (remoteUser && remoteUser.videoTrack && remoteVideoRef.current) {
-            remoteUser.videoTrack.play(remoteVideoRef.current);
+        if (!remoteUser) return;
+        if (remoteUser.videoTrack && remoteVideoRef.current && !remoteUser.videoTrack.isPlaying) {
+            try {
+                remoteUser.videoTrack.play(remoteVideoRef.current);
+            } catch {
+                // ignore play errors
+            }
+        }
+        if (remoteUser.audioTrack && !remoteUser.audioTrack.isPlaying) {
+            try {
+                remoteUser.audioTrack.play();
+            } catch {
+                // browser autoplay block handled silently
+            }
         }
     }, [agora.remoteUsers]);
 
@@ -109,15 +136,22 @@ export const LiveCallScreen: React.FC<LiveCallScreenProps> = ({
             setIsVideoEnabled(newState);
         }
     };
+
     const formatTime = (seconds: number) => {
         const mins = Math.floor(seconds / 60);
         const secs = seconds % 60;
         return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
     };
 
+    const waitingText = counterpartyName
+        ? `Waiting for ${counterpartyName}...`
+        : isProvider
+        ? 'Waiting for patient to join...'
+        : 'Waiting for doctor / nurse...';
+
     return (
         <div className="flex flex-col h-[calc(100dvh-5rem)] sm:h-[calc(100vh-140px)] bg-black rounded-2xl overflow-hidden relative animate-in fade-in duration-500">
-            {/* Top Status & Countdown Bar (visible on mobile & desktop) */}
+            {/* Top Status & Countdown Bar */}
             <div className="absolute top-3 left-3 right-3 z-20 flex items-center justify-between gap-2 pointer-events-none">
                 <div className="bg-black/60 backdrop-blur-md px-3 py-1.5 rounded-full text-white text-xs font-medium flex items-center gap-2">
                     <span className={`w-2 h-2 rounded-full ${agora.remoteUsers.length > 0 ? 'bg-green-500 animate-pulse' : 'bg-amber-400 animate-pulse'}`} />
@@ -145,9 +179,8 @@ export const LiveCallScreen: React.FC<LiveCallScreenProps> = ({
 
             {/* Main Content Areas */}
             <div className="flex-1 relative bg-gray-900 flex items-center justify-center">
-                {/* Remote User Video/Audio Placeholder */}
                 <div className="w-full h-full bg-gray-800 flex items-center justify-center relative overflow-hidden">
-                    {agora.remoteUsers.length > 0 ? (
+                    {agora.remoteUsers.length > 0 && agora.remoteUsers[0].videoTrack ? (
                         <div ref={remoteVideoRef} className="w-full h-full" />
                     ) : (
                         <div className="flex flex-col items-center space-y-4 px-4">
@@ -157,7 +190,9 @@ export const LiveCallScreen: React.FC<LiveCallScreenProps> = ({
                                 </div>
                             </div>
                             <div className="text-center">
-                                <h3 className="text-white text-lg sm:text-xl font-bold">Waiting for provider...</h3>
+                                <h3 className="text-white text-lg sm:text-xl font-bold">
+                                    {agora.remoteUsers.length > 0 ? (counterpartyName || 'Connected (Audio Only)') : waitingText}
+                                </h3>
                                 <p className="text-white/50 text-xs mt-1">
                                     {maxDurationMinutes}-minute consultation • {formatTime(duration)} elapsed
                                 </p>

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin, supabase } from '@/lib/supabase';
 import { resend } from '@/lib/resend';
 import { broadcastNewConsultation, notifyAppointmentConfirmed } from '@/lib/notifications';
+import { ensureConsultationRowForAppointment } from '@/lib/consultation-helpers';
 
 const FROM_EMAIL = process.env.RESEND_FROM_EMAIL || 'Medlud <onboarding@resend.dev>';
 
@@ -180,28 +181,8 @@ export async function POST(req: Request) {
             }
 
             // 3. Create the live telemedicine session row ONLY AFTER payment is confirmed
-            const consultationPayload: Record<string, any> = {
-                id: appointment.id,
-                user_id: appointment.user_id,
-                doctor_id: appointment.doctor_id,
-                consultation_type: (appointment.type || 'video').toLowerCase(),
-                status: 'active',
-                price: expectedPrice || amountNaira,
-                commission_amount: Number(appointment.platform_commission_ngn || 0),
-                doctor_amount: Number(appointment.provider_earnings_ngn || 0),
-                duration_minutes: durationMinutes,
-            };
-
-            const { error: upsertErr } = await (supabaseAdmin as any)
-                .from('consultations')
-                .upsert(consultationPayload, { onConflict: 'id' });
-
-            if (upsertErr && /duration_minutes/i.test(upsertErr.message || '')) {
-                delete consultationPayload.duration_minutes;
-                await (supabaseAdmin as any)
-                    .from('consultations')
-                    .upsert(consultationPayload, { onConflict: 'id' });
-            }
+            // Uses normalized consultation_type ('chat' | 'video' | 'voice') to satisfy DB CHECK constraint
+            await ensureConsultationRowForAppointment(appointment, durationMinutes, 'active');
 
             // 4. Record idempotent transaction
             await supabaseAdmin.from('wallet_transactions').insert({

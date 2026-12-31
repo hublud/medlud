@@ -149,10 +149,10 @@ export const BookingForm: React.FC<BookingFormProps> = ({ onCancel, defaultCateg
                 reference_id: `appt_${Date.now()}`
             });
 
-            await createAppointment(user.id);
+            const aptData = await createAppointment(user.id);
             setPaymentStep('success');
             setTimeout(() => {
-                router.push('/dashboard/appointments');
+                router.push(aptData?.id ? `/dashboard/telemedicine/session/${aptData.id}` : '/dashboard/appointments');
                 router.refresh();
             }, 1500);
         } catch (err: any) {
@@ -225,11 +225,10 @@ export const BookingForm: React.FC<BookingFormProps> = ({ onCancel, defaultCateg
                         });
 
                         if (verifyRes.ok) {
-                            // Appointment is already created! The server verify route 
-                            // will have switched its status to PENDING via the appointment_id in meta.
+                            // Appointment is already created! Redirect directly to the paid session.
                             setPaymentStep('success');
                             setTimeout(() => {
-                                router.push('/dashboard/appointments');
+                                router.push(`/dashboard/telemedicine/session/${tempApt.id}`);
                                 router.refresh();
                             }, 1500);
                         } else {

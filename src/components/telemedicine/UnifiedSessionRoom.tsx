@@ -1,13 +1,25 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useAgora } from '@/hooks/useAgora';
 import { LiveCallScreen } from './LiveCallScreen';
 import { ConnectingScreen } from './ConnectingScreen';
 import { ChatSessionRoom } from './ChatSessionRoom';
 import { PostCallSummary } from './PostCallSummary';
-import { Loader2, ArrowLeft, Clock, Bell, Video, Phone, MessageSquare, CheckCircle2, Play, AlertCircle, RefreshCw } from 'lucide-react';
+import {
+    Loader2,
+    ArrowLeft,
+    Clock,
+    Bell,
+    Video,
+    Phone,
+    MessageSquare,
+    CheckCircle2,
+    Play,
+    AlertCircle,
+    RefreshCw,
+} from 'lucide-react';
 import Link from 'next/link';
 import { parseAppointmentDate, formatAppointmentDateTime } from '@/utils/dateUtils';
 
@@ -18,29 +30,47 @@ function formatCountdownHHMM(msRemaining: number): string {
     return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
 }
 
+function formatReadableRemaining(msRemaining: number): string {
+    const totalMinutes = Math.max(0, Math.ceil(msRemaining / 60000));
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = totalMinutes % 60;
+    if (hours === 0) return `${minutes} minute${minutes === 1 ? '' : 's'}`;
+    if (minutes === 0) return `${hours} hour${hours === 1 ? '' : 's'}`;
+    return `${hours} hour${hours === 1 ? '' : 's'} ${minutes} minute${minutes === 1 ? '' : 's'}`;
+}
+
 interface UnifiedSessionRoomProps {
     consultationId: string;
 }
 
 export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consultationId }) => {
     const [consultation, setConsultation] = useState<any>(null);
+    const [appointmentInfo, setAppointmentInfo] = useState<any>(null);
+    const [doctorProfile, setDoctorProfile] = useState<any>(null);
+    const [patientProfile, setPatientProfile] = useState<any>(null);
+    const [isProvider, setIsProvider] = useState<boolean>(false);
+    const [userRole, setUserRole] = useState<string | null>(null);
+    const [currentUser, setCurrentUser] = useState<any>(null);
+
     const [loading, setLoading] = useState(true);
+    const [verifyingPayment, setVerifyingPayment] = useState(false);
+    const [paymentBanner, setPaymentBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+    const [paymentRequired, setPaymentRequired] = useState<boolean>(false);
+    const [forbiddenDetails, setForbiddenDetails] = useState<any>(null);
+    const [maxDurationMinutes, setMaxDurationMinutes] = useState<number>(20);
+
     const [viewState, setViewState] = useState<'CONNECTING' | 'LIVE' | 'SUMMARY' | 'CHAT'>('CONNECTING');
     const [agoraDetails, setAgoraDetails] = useState<{ token: string; appId: string; channelName: string; uid: number } | null>(null);
     const [agoraError, setAgoraError] = useState<string | null>(null);
-    const [userRole, setUserRole] = useState<string | null>(null);
-    const [currentUser, setCurrentUser] = useState<any>(null);
-    const [diagnosticDetails, setDiagnosticDetails] = useState<any>(null);
-    const [fetchError, setFetchError] = useState<any>(null);
-    const [paymentRequired, setPaymentRequired] = useState<boolean>(false);
-    const [maxDurationMinutes, setMaxDurationMinutes] = useState<number>(20);
-    const [appointmentInfo, setAppointmentInfo] = useState<any>(null);
+
     const [providerStarted, setProviderStarted] = useState<boolean>(false);
     const [patientAcceptedJoin, setPatientAcceptedJoin] = useState<boolean>(false);
     const [startingSession, setStartingSession] = useState<boolean>(false);
-    const [nowMs, setNowMs] = useState<number>(() => Date.now());
+    const [startError, setStartError] = useState<string | null>(null);
     const [wasWaitingForProvider, setWasWaitingForProvider] = useState<boolean>(false);
-    
+    const [nowMs, setNowMs] = useState<number>(() => Date.now());
+    const initDoneRef = useRef(false);
+
     const agora = useAgora(agoraDetails?.appId || null);
 
     // Tick every second for accurate countdown & 15-minute reminder banner
@@ -49,7 +79,8 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
         return () => clearInterval(timer);
     }, []);
 
-    const isStaff = userRole && ['doctor', 'nurse', 'midwife', 'admin', 'partner', 'mental-health', 'nurse-assistant'].includes(userRole);
+    const staffRoles = ['doctor', 'nurse', 'midwife', 'admin', 'partner', 'mental-health', 'nurse-assistant'];
+    const isStaff = isProvider || Boolean(userRole && staffRoles.includes(userRole));
     const hasFacilityStaff = Boolean(currentUser?.facility_staff);
     const returnUrl = hasFacilityStaff
         ? '/saas/dashboard/telemedicine'
@@ -61,132 +92,206 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
         ? '/dashboard/staff'
         : '/dashboard';
 
+    const initiateAgora = useCallback(async (cons: any) => {
+        try {
+            setAgoraError(null);
+            const channelName = cons.channel_name || `medlud-session-${cons.id}`;
+            const randomUid = Math.floor(Math.random() * 1000000);
+
+            const response = await fetch('/api/agora-token', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ channelName, uid: randomUid }),
+            });
+            const data = await response.json();
+
+            if (!response.ok || !data.token) {
+                throw new Error(data.details || data.error || 'Could not initialize call token.');
+            }
+
+            setAgoraDetails({
+                token: data.token,
+                appId: data.appId,
+                channelName,
+                uid: randomUid,
+            });
+        } catch (error: any) {
+            console.error('Failed to initiate Agora:', error);
+            setAgoraError(error?.message || 'Unable to connect to the call server. Please try again.');
+        }
+    }, []);
+
+    const enterConsultationRoom = useCallback(
+        (cons: any) => {
+            if (!cons) return;
+            if ((cons.consultation_type || '').toLowerCase() === 'chat') {
+                setViewState('CHAT');
+            } else {
+                initiateAgora(cons);
+            }
+        },
+        [initiateAgora]
+    );
+
+    const loadSessionFromServer = useCallback(async () => {
+        const { data: { session: authSession } } = await supabase.auth.getSession();
+        if (authSession?.user) {
+            setCurrentUser(authSession.user);
+        }
+
+        const res = await fetch(`/api/consultations/session?id=${encodeURIComponent(consultationId)}`, {
+            headers: authSession?.access_token
+                ? { Authorization: `Bearer ${authSession.access_token}` }
+                : {},
+            cache: 'no-store',
+        });
+
+        const data = await res.json();
+
+        if (res.status === 403 && data?.forbidden) {
+            setForbiddenDetails(data.participants || null);
+            return null;
+        }
+
+        if (!res.ok || !data?.exists) {
+            return null;
+        }
+
+        setUserRole(data.viewerRole || null);
+        setIsProvider(Boolean(data.isProvider));
+        setDoctorProfile(data.doctor || null);
+        setPatientProfile(data.patient || null);
+        setAppointmentInfo(data.appointment || null);
+        setMaxDurationMinutes(Number(data.durationMinutes) > 0 ? Number(data.durationMinutes) : 20);
+        setPaymentRequired(Boolean(data.paymentRequired));
+        setConsultation(data.consultation || null);
+
+        return data;
+    }, [consultationId]);
+
+    // Initial load: verify Paystack return query params first (if any), then fetch session from server
     useEffect(() => {
-        const fetchConsultationAndRole = async () => {
+        if (initDoneRef.current) return;
+        initDoneRef.current = true;
+
+        const run = async () => {
             try {
-                // Fetch user role
-                let resolvedRole: string | null = null;
-                const { data: { user } } = await supabase.auth.getUser();
-                if (user) {
-                    const { data: profile } = await supabase
-                        .from('profiles')
-                        .select('role, full_name, email')
-                        .eq('id', user.id)
-                        .single();
-                    if (profile) {
-                        resolvedRole = profile.role;
-                        setUserRole(profile.role);
-                        setCurrentUser({ ...user, profile });
-                    } else {
-                        setCurrentUser(user);
+                // 1. If redirected straight from Paystack checkout, verify payment before loading the session
+                if (typeof window !== 'undefined') {
+                    const urlParams = new URLSearchParams(window.location.search);
+                    const txRef =
+                        urlParams.get('trxref') ||
+                        urlParams.get('reference') ||
+                        urlParams.get('tx_ref');
+                    const paymentFlag = urlParams.get('payment');
+
+                    if (txRef && (paymentFlag === 'verify' || urlParams.has('trxref') || urlParams.has('reference'))) {
+                        setVerifyingPayment(true);
+                        try {
+                            const verifyRes = await fetch('/api/payments/verify', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ reference: txRef }),
+                            });
+                            const verifyData = await verifyRes.json();
+                            if (!verifyRes.ok) {
+                                setPaymentBanner({
+                                    type: 'error',
+                                    text:
+                                        verifyData?.error ||
+                                        'We could not confirm your payment yet. If you were debited, wait a moment and refresh.',
+                                });
+                            } else {
+                                setPaymentBanner({
+                                    type: 'success',
+                                    text: 'Payment confirmed! Your consultation session is booked and ready below.',
+                                });
+                                window.history.replaceState(
+                                    {},
+                                    '',
+                                    `/dashboard/telemedicine/session/${consultationId}`
+                                );
+                            }
+                        } catch {
+                            setPaymentBanner({
+                                type: 'error',
+                                text: 'Network error while confirming payment. Please refresh this page.',
+                            });
+                        } finally {
+                            setVerifyingPayment(false);
+                        }
                     }
                 }
 
-                // Check linked appointment for payment confirmation, schedule & doctor's service duration
-                const { data: linkedAppointment } = await (supabase as any)
-                    .from('appointments')
-                    .select('id, status, payment_status, service_id, duration_minutes, date, type, doctor_id')
-                    .eq('id', consultationId)
-                    .maybeSingle();
+                // 2. Load session through RLS-proof authenticated endpoint
+                const data = await loadSessionFromServer();
+                if (!data || data.paymentRequired || !data.consultation) {
+                    return;
+                }
 
-                let alreadyStarted = true; // default true for legacy consultations without an appointment row
-                if (linkedAppointment) {
-                    setAppointmentInfo(linkedAppointment);
-                    const aptStatus = (linkedAppointment.status || '').toLowerCase();
-                    const payStatus = (linkedAppointment.payment_status || '').toLowerCase();
-                    if (aptStatus === 'awaiting_payment' || payStatus === 'unpaid') {
-                        setPaymentRequired(true);
-                        setLoading(false);
-                        return;
-                    }
-                    alreadyStarted = ['active', 'in_progress', 'completed'].includes(aptStatus);
-                    setProviderStarted(alreadyStarted);
-                    const staffRoles = ['doctor', 'nurse', 'midwife', 'admin', 'partner', 'mental-health', 'nurse-assistant'];
-                    const viewerIsStaff = Boolean(resolvedRole && staffRoles.includes(resolvedRole));
-                    if (alreadyStarted && !viewerIsStaff) {
-                        setPatientAcceptedJoin(true);
-                    } else if (!alreadyStarted && !viewerIsStaff) {
-                        setWasWaitingForProvider(true);
-                    }
-                } else {
+                const aptStatus = (data.appointment?.status || '').toLowerCase();
+                const consStatus = (data.consultation?.status || '').toLowerCase();
+
+                if (aptStatus === 'completed' || consStatus === 'completed') {
+                    setViewState('SUMMARY');
                     setProviderStarted(true);
                     setPatientAcceptedJoin(true);
+                    return;
                 }
 
-                // Fetch consultation
-                const { data, error } = await supabase
-                    .from('consultations')
-                    .select('*')
-                    .eq('id', consultationId)
-                    .single();
+                const alreadyStarted = data.appointment
+                    ? ['active', 'in_progress'].includes(aptStatus) || consStatus === 'in-progress'
+                    : true;
 
-                if (error) {
-                    console.error('❌ [UnifiedSessionRoom] Error fetching consultation:', error);
-                    setFetchError(error);
+                setProviderStarted(alreadyStarted);
 
-                    // Trigger server-side diagnostic lookup
-                    try {
-                        const res = await fetch(`/api/consultations/check?id=${consultationId}`);
-                        const diag = await res.json();
-                        setDiagnosticDetails(diag);
-                    } catch (diagErr) {
-                        console.error('Error fetching diagnostics:', diagErr);
-                    }
+                if (alreadyStarted) {
+                    setPatientAcceptedJoin(true);
+                    enterConsultationRoom(data.consultation);
+                } else if (!data.isProvider) {
+                    setWasWaitingForProvider(true);
                 }
-
-                if (data) {
-                    // Resolve session duration from consultation -> appointment -> doctor's pricing list -> default 20 min
-                    let resolvedDuration = Number((data as any).duration_minutes || linkedAppointment?.duration_minutes || 0);
-                    if ((!resolvedDuration || resolvedDuration <= 0) && linkedAppointment?.service_id) {
-                        const { data: svc } = await (supabase as any)
-                            .from('provider_services')
-                            .select('duration_minutes')
-                            .eq('id', linkedAppointment.service_id)
-                            .maybeSingle();
-                        if (svc?.duration_minutes && Number(svc.duration_minutes) > 0) {
-                            resolvedDuration = Number(svc.duration_minutes);
-                        }
-                    }
-                    if (!resolvedDuration || resolvedDuration <= 0) resolvedDuration = 20;
-                    setMaxDurationMinutes(resolvedDuration);
-
-                    setConsultation(data);
-                    if (alreadyStarted) {
-                        if ((data.consultation_type || '').toLowerCase() === 'chat') {
-                            setViewState('CHAT');
-                        } else {
-                            // For VIDEO or VOICE, initiate Agora token generation
-                            initiateAgora(data);
-                        }
-                    }
-                }
-            } catch (err: any) {
-                console.error('Error fetching session data:', err);
-                setFetchError(err);
+            } catch (err) {
+                console.error('[UnifiedSessionRoom] Load error:', err);
             } finally {
                 setLoading(false);
             }
         };
 
-        fetchConsultationAndRole();
-    }, [consultationId]);
+        run();
+    }, [consultationId, loadSessionFromServer, enterConsultationRoom]);
 
-    // Real-time + fallback polling so patients see immediately when doctor/nurse starts the session
+    // Real-time + 5-second fallback polling so waiting patients unlock immediately when doctor/nurse starts
     useEffect(() => {
-        if (!appointmentInfo?.id || providerStarted) return;
+        if (!appointmentInfo?.id || providerStarted || paymentRequired) return;
 
         const syncStatus = async () => {
-            const { data } = await (supabase as any)
-                .from('appointments')
-                .select('id, status, payment_status, date, type, duration_minutes')
-                .eq('id', appointmentInfo.id)
-                .maybeSingle();
-            if (data) {
-                setAppointmentInfo((prev: any) => ({ ...prev, ...data }));
-                const st = (data.status || '').toLowerCase();
-                if (st === 'active' || st === 'in_progress') {
-                    setProviderStarted(true);
+            try {
+                const { data: { session: authSession } } = await supabase.auth.getSession();
+                const res = await fetch(
+                    `/api/consultations/session?id=${encodeURIComponent(appointmentInfo.id)}`,
+                    {
+                        headers: authSession?.access_token
+                            ? { Authorization: `Bearer ${authSession.access_token}` }
+                            : {},
+                        cache: 'no-store',
+                    }
+                );
+                if (!res.ok) return;
+                const data = await res.json();
+                if (data?.appointment) {
+                    setAppointmentInfo(data.appointment);
+                    const st = (data.appointment.status || '').toLowerCase();
+                    if (st === 'active' || st === 'in_progress') {
+                        setConsultation(data.consultation || consultation);
+                        setProviderStarted(true);
+                    } else if (st === 'completed') {
+                        setViewState('SUMMARY');
+                        setProviderStarted(true);
+                    }
                 }
+            } catch {
+                // ignore transient poll failures
             }
         };
 
@@ -201,43 +306,50 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
                     setAppointmentInfo((prev: any) => ({ ...prev, ...updated }));
                     const st = (updated.status || '').toLowerCase();
                     if (st === 'active' || st === 'in_progress') {
+                        syncStatus();
+                    } else if (st === 'completed') {
+                        setViewState('SUMMARY');
                         setProviderStarted(true);
                     }
                 }
             )
             .subscribe();
 
-        const poll = setInterval(syncStatus, 10000);
+        const poll = setInterval(syncStatus, 5000);
 
         return () => {
             supabase.removeChannel(channel);
             clearInterval(poll);
         };
-    }, [appointmentInfo?.id, providerStarted]);
-
-    const enterConsultationRoom = (cons: any) => {
-        if (!cons) return;
-        if (cons.consultation_type === 'chat' || cons.consultation_type === 'CHAT') {
-            setViewState('CHAT');
-        } else {
-            initiateAgora(cons);
-        }
-    };
+    }, [appointmentInfo?.id, providerStarted, paymentRequired, consultation]);
 
     const handleProviderStartSession = async () => {
         if (!consultation) return;
         setStartingSession(true);
+        setStartError(null);
         try {
-            await Promise.all([
-                supabase.from('consultations').update({ status: 'active' }).eq('id', consultationId),
-                supabase.from('appointments').update({ status: 'ACTIVE', updated_at: new Date().toISOString() }).eq('id', consultationId),
-            ]);
-            setAppointmentInfo((prev: any) => (prev ? { ...prev, status: 'ACTIVE' } : prev));
+            const { data: { session: authSession } } = await supabase.auth.getSession();
+            const res = await fetch('/api/consultations/start', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(authSession?.access_token ? { Authorization: `Bearer ${authSession.access_token}` } : {}),
+                },
+                body: JSON.stringify({ id: consultationId }),
+            });
+            const data = await res.json();
+            if (!res.ok) {
+                throw new Error(data?.error || 'Could not start the session.');
+            }
+            if (data.appointment) setAppointmentInfo(data.appointment);
+            const updatedCons = data.consultation || consultation;
+            setConsultation(updatedCons);
             setProviderStarted(true);
             setPatientAcceptedJoin(true);
-            enterConsultationRoom(consultation);
-        } catch (err) {
+            enterConsultationRoom(updatedCons);
+        } catch (err: any) {
             console.error('Failed to start session:', err);
+            setStartError(err?.message || 'Could not start session. Please try again.');
         } finally {
             setStartingSession(false);
         }
@@ -249,60 +361,50 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
         enterConsultationRoom(consultation);
     };
 
-    const initiateAgora = async (cons: any) => {
-        try {
-            setAgoraError(null);
-            const channelName = cons.channel_name || `medlud-session-${cons.id}`;
-            const randomUid = Math.floor(Math.random() * 1000000);
-
-            const response = await fetch('/api/agora-token', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ channelName, uid: randomUid })
-            });
-            const data = await response.json();
-
-            if (!response.ok || !data.token) {
-                throw new Error(data.details || data.error || 'Could not initialize call token.');
-            }
-
-            setAgoraDetails({
-                token: data.token,
-                appId: data.appId,
-                channelName: channelName,
-                uid: randomUid
-            });
-        } catch (error: any) {
-            console.error('Failed to initiate Agora:', error);
-            setAgoraError(error?.message || 'Unable to connect to the call server. Please try again.');
-        }
-    };
-
-    const handleConnected = async () => {
+    const handleConnected = useCallback(() => {
         setViewState('LIVE');
-        // Update both consultation and appointment status to active/ACTIVE
-        await Promise.all([
-            supabase.from('consultations').update({ status: 'active' }).eq('id', consultationId),
-            supabase.from('appointments').update({ status: 'ACTIVE' }).eq('id', consultationId)
-        ]);
-    };
+    }, []);
 
-    const handleEndCall = async (transcript: string) => {
-        await agora.leave();
-        setViewState('SUMMARY');
-        
-        // Update both consultation and appointment status to completed/COMPLETED
-        await Promise.all([
-            supabase.from('consultations').update({ status: 'completed' }).eq('id', consultationId),
-            supabase.from('appointments').update({ status: 'COMPLETED' }).eq('id', consultationId)
-        ]);
-    };
+    const handleEndCall = useCallback(
+        async () => {
+            await agora.leave();
+            setViewState('SUMMARY');
+            try {
+                const { data: { session: authSession } } = await supabase.auth.getSession();
+                await fetch('/api/consultations/end', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        ...(authSession?.access_token ? { Authorization: `Bearer ${authSession.access_token}` } : {}),
+                    },
+                    body: JSON.stringify({ id: consultationId }),
+                });
+            } catch (err) {
+                console.error('Failed to end session on server:', err);
+            }
+        },
+        [agora, consultationId]
+    );
 
-    if (loading) {
+    const doctorDisplayName = doctorProfile?.full_name
+        ? (/^dr\.?\s|^nurse\s/i.test(doctorProfile.full_name)
+            ? doctorProfile.full_name
+            : doctorProfile.role === 'doctor'
+            ? `Dr. ${doctorProfile.full_name}`
+            : doctorProfile.full_name)
+        : 'your doctor / nurse';
+
+    const patientDisplayName = patientProfile?.full_name || 'your patient';
+
+    if (loading || verifyingPayment) {
         return (
-            <div className="flex flex-col items-center justify-center min-h-[60vh]">
-                <Loader2 className="animate-spin text-primary mb-4" size={48} />
-                <p className="text-text-secondary">Loading your consultation session...</p>
+            <div className="flex flex-col items-center justify-center min-h-[60vh] text-center gap-3">
+                <Loader2 className="animate-spin text-primary" size={48} />
+                <p className="text-text-secondary font-medium">
+                    {verifyingPayment
+                        ? 'Confirming your Paystack payment...'
+                        : 'Loading your consultation session...'}
+                </p>
             </div>
         );
     }
@@ -310,10 +412,19 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
     if (paymentRequired) {
         return (
             <div className="max-w-lg mx-auto my-10 bg-white rounded-2xl shadow-xl border border-amber-200 p-6 sm:p-8 text-center space-y-5">
+                {paymentBanner && (
+                    <div
+                        className={`rounded-xl p-3 text-xs sm:text-sm font-medium border ${
+                            paymentBanner.type === 'error'
+                                ? 'bg-red-50 border-red-200 text-red-700'
+                                : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        }`}
+                    >
+                        {paymentBanner.text}
+                    </div>
+                )}
                 <div className="w-16 h-16 bg-amber-50 text-amber-600 rounded-full flex items-center justify-center mx-auto">
-                    <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
+                    <AlertCircle size={32} />
                 </div>
                 <div className="space-y-2">
                     <h2 className="text-xl font-bold text-text-primary">Payment Confirmation Required</h2>
@@ -343,108 +454,54 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
             window.location.href = '/login';
         };
 
-        const isPermissionDenied = fetchError && 
-            (fetchError.code === 'PGRST116' || fetchError.status === 406 || fetchError.status === 403) && 
-            diagnosticDetails?.exists;
-
         return (
-            <div className="max-w-xl mx-auto my-12 bg-white dark:bg-zinc-900 rounded-2xl shadow-xl border border-zinc-200 dark:border-zinc-800 overflow-hidden">
-                <div className="p-6 md:p-8">
-                    <div className="flex items-center justify-center w-16 h-16 bg-red-100 dark:bg-red-950/30 rounded-full mx-auto mb-6">
-                        <svg className="w-8 h-8 text-red-600 dark:text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                        </svg>
-                    </div>
-                    
-                    <h2 className="text-2xl font-bold text-center text-zinc-900 dark:text-zinc-50 mb-3">
-                        {isPermissionDenied ? 'Access Denied to Session' : 'Session Unavailable or Expired'}
-                    </h2>
-                    
-                    <p className="text-center text-zinc-500 dark:text-zinc-400 text-sm mb-6 leading-relaxed">
-                        {isPermissionDenied 
-                            ? "This telemedicine session exists, but your currently logged-in account does not have permission to access it."
-                            : "This consultation session may have expired, been completed, or the session link is no longer active."}
-                    </p>
+            <div className="max-w-xl mx-auto my-12 bg-white rounded-2xl shadow-xl border border-border overflow-hidden p-6 md:p-8">
+                <div className="flex items-center justify-center w-16 h-16 bg-red-100 rounded-full mx-auto mb-6">
+                    <AlertCircle className="w-8 h-8 text-red-600" />
+                </div>
+                <h2 className="text-2xl font-bold text-center text-text-primary mb-3">
+                    {forbiddenDetails ? 'Access Denied to Session' : 'Session Unavailable or Expired'}
+                </h2>
+                <p className="text-center text-text-secondary text-sm mb-6 leading-relaxed">
+                    {forbiddenDetails
+                        ? 'This telemedicine session exists, but your currently logged-in account does not have permission to access it.'
+                        : 'This consultation session may have expired, been cancelled, or the link is no longer active.'}
+                </p>
 
-                    {/* Diagnostic Panels */}
-                    <div className="space-y-4 mb-8 text-sm">
-                        {/* Logged in User Card */}
-                        <div className="bg-zinc-50 dark:bg-zinc-900/50 p-4 rounded-xl border border-zinc-200 dark:border-zinc-800">
-                            <span className="text-xs font-semibold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider block mb-2">
-                                Currently Logged In
-                            </span>
-                            <div className="flex items-center justify-between">
-                                <div>
-                                    <p className="font-semibold text-zinc-800 dark:text-zinc-200">
-                                        {currentUser?.profile?.full_name || 'Guest User'}
-                                    </p>
-                                    <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                                        {currentUser?.email || 'No email associated'}
-                                    </p>
-                                </div>
-                                <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-emerald-100 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 uppercase">
-                                    {currentUser?.profile?.role || 'Guest'}
-                                </span>
-                            </div>
+                {forbiddenDetails && (
+                    <div className="bg-gray-50 p-4 rounded-xl border border-border mb-6 text-sm grid grid-cols-2 gap-4">
+                        <div>
+                            <p className="text-xs text-text-secondary">Patient</p>
+                            <p className="font-semibold text-text-primary truncate">{forbiddenDetails.patientName}</p>
                         </div>
-
-                        {/* Assigned Participants Card (if exists) */}
-                        {diagnosticDetails?.exists && (
-                            <div className="bg-zinc-50 dark:bg-zinc-900/50 p-4 rounded-xl border border-zinc-200 dark:border-zinc-800">
-                                <span className="text-xs font-semibold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider block mb-3">
-                                    Assigned Session Participants
-                                </span>
-                                <div className="grid grid-cols-2 gap-4">
-                                    <div>
-                                        <p className="text-xs text-zinc-400 dark:text-zinc-500">Patient (Required)</p>
-                                        <p className="font-semibold text-zinc-800 dark:text-zinc-200 truncate">
-                                            {diagnosticDetails.patientName}
-                                        </p>
-                                        <p className="text-[10px] text-zinc-500 dark:text-zinc-400 truncate">
-                                            {diagnosticDetails.patientEmail}
-                                        </p>
-                                    </div>
-                                    <div>
-                                        <p className="text-xs text-zinc-400 dark:text-zinc-500">Doctor (Required)</p>
-                                        <p className="font-semibold text-zinc-800 dark:text-zinc-200 truncate">
-                                            {diagnosticDetails.doctorName}
-                                        </p>
-                                        <p className="text-[10px] text-zinc-500 dark:text-zinc-400 truncate">
-                                            {diagnosticDetails.doctorEmail}
-                                        </p>
-                                    </div>
-                                </div>
-                                <div className="mt-3 pt-3 border-t border-zinc-200 dark:border-zinc-800 flex justify-between text-xs text-zinc-500 dark:text-zinc-400">
-                                    <span>Type: <span className="font-medium text-zinc-800 dark:text-zinc-200 uppercase">{diagnosticDetails.consultationType}</span></span>
-                                    <span>Status: <span className="font-medium text-zinc-800 dark:text-zinc-200 uppercase">{diagnosticDetails.status}</span></span>
-                                </div>
-                            </div>
-                        )}
+                        <div>
+                            <p className="text-xs text-text-secondary">Provider</p>
+                            <p className="font-semibold text-text-primary truncate">{forbiddenDetails.doctorName}</p>
+                        </div>
                     </div>
+                )}
 
-                    {/* Action Buttons */}
-                    <div className="flex flex-col gap-3">
-                        {isPermissionDenied && (
-                            <button
-                                onClick={handleLogout}
-                                className="w-full py-3 bg-red-600 hover:bg-red-700 text-white font-medium rounded-xl transition duration-150 shadow-sm"
-                            >
-                                Sign Out & Log In with Correct Account
-                            </button>
-                        )}
-                        <Link href={returnUrl} className="w-full">
-                            <button className="w-full py-3 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 font-medium rounded-xl border border-zinc-200 dark:border-zinc-700 transition duration-150">
-                                Return to Telemedicine Dashboard
-                            </button>
-                        </Link>
-                    </div>
+                <div className="flex flex-col gap-3">
+                    {forbiddenDetails && (
+                        <button
+                            onClick={handleLogout}
+                            className="w-full py-3 bg-red-600 hover:bg-red-700 text-white font-medium rounded-xl transition"
+                        >
+                            Sign Out &amp; Log In with Correct Account
+                        </button>
+                    )}
+                    <Link href={returnUrl} className="w-full">
+                        <button className="w-full py-3 bg-gray-100 hover:bg-gray-200 text-text-primary font-medium rounded-xl transition">
+                            Return to Dashboard
+                        </button>
+                    </Link>
                 </div>
             </div>
         );
     }
 
     // Waiting Room / Countdown / Doctor-Start vs Patient-Join Gate
-    if (appointmentInfo && consultation) {
+    if (appointmentInfo && consultation && viewState !== 'SUMMARY') {
         const parsedScheduled = parseAppointmentDate(appointmentInfo.date);
         const scheduledMs = parsedScheduled ? parsedScheduled.getTime() : null;
         const hasValidSchedule = scheduledMs !== null && !Number.isNaN(scheduledMs);
@@ -459,7 +516,6 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
         const formattedSchedule = hasValidSchedule
             ? formatAppointmentDateTime(appointmentInfo.date, { includeWeekday: true, includeTimezone: true })
             : 'Scheduled';
-
         const TypeIcon = sessionType === 'video' ? Video : sessionType === 'chat' ? MessageSquare : Phone;
 
         // 1. Doctor / Nurse has NOT started the session yet
@@ -477,21 +533,33 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
                         </div>
                     )}
 
+                    {startError && (
+                        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs sm:text-sm">
+                            {startError}
+                        </div>
+                    )}
+
                     <div className="space-y-2">
                         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold uppercase tracking-wider">
                             <Clock size={12} /> {isBeforeTime ? 'Scheduled Session' : 'Ready to Start'}
                         </span>
                         <h2 className="text-2xl font-extrabold text-text-primary">
                             {isBeforeTime
-                                ? `Session will begin in (${formatCountdownHHMM(remainingMs)})`
+                                ? `Session starts in ${formatCountdownHHMM(remainingMs)}`
                                 : 'Ready to start this session?'}
                         </h2>
                         <p className="text-sm text-text-secondary">
-                            The patient will be able to join automatically once you start the session.
+                            {isBeforeTime
+                                ? `Scheduled for ${formatReadableRemaining(remainingMs)} from now. You can start it now or at the scheduled time — ${patientDisplayName} will be able to join automatically.`
+                                : `Click Start Session below to open the room. ${patientDisplayName} will immediately see the Join Session button.`}
                         </p>
                     </div>
 
                     <div className="bg-gray-50 rounded-2xl border border-border p-4 text-left text-sm space-y-2">
+                        <div className="flex justify-between gap-3">
+                            <span className="text-text-secondary">Patient</span>
+                            <span className="font-semibold text-text-primary text-right">{patientDisplayName}</span>
+                        </div>
                         <div className="flex justify-between gap-3">
                             <span className="text-text-secondary">Type</span>
                             <span className="font-semibold text-text-primary">{typeLabel}</span>
@@ -525,10 +593,23 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
             );
         }
 
-        // 2. Patient joined BEFORE provider started the session
+        // 2. Patient joined BEFORE doctor / nurse started the session
         if (!providerStarted && !isStaff) {
             return (
                 <div className="max-w-lg mx-auto my-8 bg-white rounded-3xl shadow-xl border border-border p-6 sm:p-8 text-center space-y-6">
+                    {paymentBanner && (
+                        <div
+                            className={`rounded-xl p-3 text-xs sm:text-sm font-medium border flex items-center justify-center gap-2 ${
+                                paymentBanner.type === 'success'
+                                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                    : 'bg-red-50 border-red-200 text-red-700'
+                            }`}
+                        >
+                            {paymentBanner.type === 'success' && <CheckCircle2 size={16} className="shrink-0" />}
+                            <span>{paymentBanner.text}</span>
+                        </div>
+                    )}
+
                     <div className="w-16 h-16 bg-emerald-50 text-primary rounded-2xl flex items-center justify-center mx-auto">
                         <Clock size={30} className={isBeforeTime ? '' : 'animate-pulse'} />
                     </div>
@@ -542,21 +623,25 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
 
                     <div className="space-y-2">
                         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold uppercase tracking-wider">
-                            {isBeforeTime ? 'Upcoming Session' : 'Waiting Room'}
+                            {isBeforeTime ? 'Session Confirmed' : 'Waiting Room'}
                         </span>
-                        <h2 className="text-2xl font-extrabold text-text-primary">
+                        <h2 className="text-xl sm:text-2xl font-extrabold text-text-primary">
                             {isBeforeTime
-                                ? `Session will begin in (${formatCountdownHHMM(remainingMs)})`
-                                : 'Waiting for your doctor / nurse to start the session'}
+                                ? `This session hasn't started yet — it will start in ${formatCountdownHHMM(remainingMs)}`
+                                : `Waiting for ${doctorDisplayName} to start the session`}
                         </h2>
                         <p className="text-sm text-text-secondary">
                             {isBeforeTime
-                                ? 'Please stay on this page or return at your appointment time. Your doctor / nurse will start the session and you can join right away.'
-                                : 'It is time for your consultation! Your doctor / nurse will start the session shortly — this page updates automatically.'}
+                                ? `Time remaining: ${formatReadableRemaining(remainingMs)}. Once ${doctorDisplayName} starts the session at the scheduled time, the Join Session button below will unlock automatically.`
+                                : `It's time for your consultation! Stay on this page — as soon as ${doctorDisplayName} clicks Start Session, you'll be able to join right away.`}
                         </p>
                     </div>
 
                     <div className="bg-gray-50 rounded-2xl border border-border p-4 text-left text-sm space-y-2">
+                        <div className="flex justify-between gap-3">
+                            <span className="text-text-secondary">Provider</span>
+                            <span className="font-semibold text-text-primary text-right">{doctorDisplayName}</span>
+                        </div>
                         <div className="flex justify-between gap-3">
                             <span className="text-text-secondary">Type</span>
                             <span className="font-semibold text-text-primary">{typeLabel}</span>
@@ -572,6 +657,15 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
                     </div>
 
                     <div className="flex flex-col gap-3">
+                        <button
+                            disabled
+                            className="w-full py-3.5 bg-gray-200 text-gray-500 font-bold rounded-xl cursor-not-allowed flex items-center justify-center gap-2 text-sm"
+                        >
+                            <Clock size={16} />
+                            {isBeforeTime
+                                ? `Join Session (Starts in ${formatCountdownHHMM(remainingMs)})`
+                                : 'Join Session (Waiting for Provider to Start...)'}
+                        </button>
                         <Link href={`/dashboard/appointments/${consultationId}`} className="w-full">
                             <button className="w-full py-3 bg-gray-100 hover:bg-gray-200 text-text-primary font-semibold rounded-xl transition text-sm">
                                 View Appointment Details
@@ -585,7 +679,7 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
             );
         }
 
-        // 3. Provider JUST started the session while patient was waiting -> let patient click Join Session
+        // 3. Provider JUST started the session while patient was waiting -> prominent Join Session button
         if (providerStarted && !isStaff && wasWaitingForProvider && !patientAcceptedJoin) {
             return (
                 <div className="max-w-lg mx-auto my-8 bg-white rounded-3xl shadow-xl border border-emerald-200 p-6 sm:p-8 text-center space-y-6">
@@ -597,7 +691,7 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
                             Session Live
                         </span>
                         <h2 className="text-2xl font-extrabold text-text-primary">
-                            Your doctor / nurse has started the session!
+                            {doctorDisplayName} has started the session!
                         </h2>
                         <p className="text-sm text-text-secondary">
                             Click below to join your {typeLabel.toLowerCase()} ({maxDurationMinutes} minutes).
@@ -607,7 +701,7 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
                         onClick={handlePatientJoinStartedSession}
                         className="w-full py-3.5 bg-primary hover:bg-primary/90 text-white font-bold rounded-xl transition flex items-center justify-center gap-2 shadow-md shadow-primary/20"
                     >
-                        <TypeIcon size={18} /> Join Session Now
+                        <TypeIcon size={18} /> Join Session
                     </button>
                 </div>
             );
@@ -615,14 +709,25 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
     }
 
     if (viewState === 'CHAT') {
-        return <ChatSessionRoom consultationId={consultationId} maxDurationMinutes={maxDurationMinutes} />;
+        return (
+            <ChatSessionRoom
+                consultationId={consultationId}
+                maxDurationMinutes={maxDurationMinutes}
+                initialSession={consultation}
+                initialDoctor={doctorProfile}
+                initialPatient={patientProfile}
+                isProvider={isStaff}
+            />
+        );
     }
 
     if (viewState === 'SUMMARY') {
         return (
-            <PostCallSummary 
-                callId={consultationId} // Usually mapped to call_id, but here we use consultationId context
-                onReturnHome={() => window.location.href = returnUrl} 
+            <PostCallSummary
+                callId={consultationId}
+                onReturnHome={() => {
+                    window.location.href = returnUrl;
+                }}
             />
         );
     }
@@ -630,12 +735,14 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
     if (viewState === 'CONNECTING' && agoraDetails) {
         return (
             <ConnectingScreen
-                onCancel={() => window.location.href = returnUrl}
+                onCancel={() => {
+                    window.location.href = returnUrl;
+                }}
                 onConnected={handleConnected}
                 channelName={agoraDetails.channelName}
                 token={agoraDetails.token}
                 uid={agoraDetails.uid}
-                type={consultation.consultation_type === 'video' || consultation.consultation_type === 'VIDEO' ? 'VIDEO' : 'VOICE'}
+                type={(consultation.consultation_type || '').toLowerCase() === 'video' ? 'VIDEO' : 'VOICE'}
                 agora={agora}
             />
         );
@@ -644,10 +751,12 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
     if (viewState === 'LIVE') {
         return (
             <LiveCallScreen
-                type={consultation.consultation_type === 'video' || consultation.consultation_type === 'VIDEO' ? 'VIDEO' : 'VOICE'}
+                type={(consultation.consultation_type || '').toLowerCase() === 'video' ? 'VIDEO' : 'VOICE'}
                 onEndCall={handleEndCall}
                 agora={agora}
                 maxDurationMinutes={maxDurationMinutes}
+                isProvider={isStaff}
+                counterpartyName={isStaff ? patientDisplayName : doctorDisplayName}
             />
         );
     }

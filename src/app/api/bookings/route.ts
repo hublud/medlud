@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { supabase } from '@/lib/supabase';
+import { supabase, supabaseAdmin } from '@/lib/supabase';
 import { getAuthenticatedUser } from '@/lib/auth-server';
+import {
+  getWatDateString,
+  getWatDayName,
+  parseTimeToMinutes,
+  parseAppointmentDate,
+} from '@/utils/dateUtils';
+import { isBlockingAppointment } from '@/lib/consultation-helpers';
 
 const DEFAULT_COMMISSION_RATE = 0.20;
 
@@ -36,13 +43,21 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Invalid booking date' }, { status: 400 });
     }
 
+    const nowMs = Date.now();
+    if (bookingDate.getTime() < nowMs - 2 * 60 * 1000) {
+      return NextResponse.json(
+        { error: 'Please select a future date and time slot.' },
+        { status: 400 }
+      );
+    }
+
     // Always bind the appointment to the authenticated user (never trust client user_id)
     const user_id = auth.user.id;
 
     // Verify provider practice is verified
-    const { data: practice, error: pracErr } = await (supabase as any)
+    const { data: practice, error: pracErr } = await (supabaseAdmin as any)
       .from('provider_practices')
-      .select('provider_id, full_name, is_verified, is_published, custom_commission_rate')
+      .select('provider_id, full_name, is_verified, is_published, custom_commission_rate, checklist_progress')
       .eq('provider_id', provider_id)
       .eq('is_verified', true)
       .single();
@@ -52,7 +67,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Retrieve published service price & duration snapshot
-    const { data: service, error: svcErr } = await (supabase as any)
+    const { data: service, error: svcErr } = await (supabaseAdmin as any)
       .from('provider_services')
       .select('*')
       .eq('id', service_id)
@@ -71,6 +86,64 @@ export async function POST(req: NextRequest) {
 
     if (!Number.isFinite(agreedPrice) || agreedPrice < 0) {
       return NextResponse.json({ error: 'Invalid service pricing' }, { status: 400 });
+    }
+
+    // Validate selected slot falls inside provider's configured available hours (WAT)
+    const availability = practice.checklist_progress?.availability;
+    if (Array.isArray(availability) && availability.length > 0 && practice.checklist_progress?.availability_set) {
+      const watDateStr = getWatDateString(bookingDate);
+      const dayName = getWatDayName(watDateStr);
+      const dayCfg = availability.find(
+        (d: any) => String(d?.day || '').toLowerCase() === dayName.toLowerCase()
+      );
+      if (!dayCfg || !dayCfg.enabled) {
+        return NextResponse.json(
+          { error: `This provider is not available on ${dayName}s. Please pick an available day.` },
+          { status: 400 }
+        );
+      }
+      const watTimeDate = new Date(bookingDate.getTime() + 60 * 60 * 1000);
+      const slotStartMin = watTimeDate.getUTCHours() * 60 + watTimeDate.getUTCMinutes();
+      const slotEndMin = slotStartMin + durationMinutes;
+      const windowStartMin = parseTimeToMinutes(dayCfg.start);
+      const windowEndMin = parseTimeToMinutes(dayCfg.end);
+      if (windowStartMin >= 0 && windowEndMin > windowStartMin) {
+        if (slotStartMin < windowStartMin || slotEndMin > windowEndMin) {
+          return NextResponse.json(
+            { error: `Please choose a time slot between ${dayCfg.start} and ${dayCfg.end} WAT on ${dayName}.` },
+            { status: 400 }
+          );
+        }
+      }
+    }
+
+    // Prevent double-booking overlapping slots for this provider
+    const rangeStartIso = new Date(bookingDate.getTime() - 4 * 60 * 60 * 1000).toISOString();
+    const rangeEndIso = new Date(bookingDate.getTime() + (durationMinutes + 60) * 60 * 1000).toISOString();
+    const { data: nearbyApts } = await (supabaseAdmin as any)
+      .from('appointments')
+      .select('id, date, status, payment_status, duration_minutes, created_at')
+      .eq('doctor_id', provider_id)
+      .gte('date', rangeStartIso)
+      .lte('date', rangeEndIso);
+
+    const newStartMs = bookingDate.getTime();
+    const newEndMs = newStartMs + durationMinutes * 60 * 1000;
+    const conflict = (nearbyApts || []).some((a: any) => {
+      if (!isBlockingAppointment(a, nowMs)) return false;
+      const parsed = parseAppointmentDate(a.date);
+      if (!parsed) return false;
+      const existingDur = Number(a.duration_minutes) > 0 ? Number(a.duration_minutes) : 30;
+      const existingStartMs = parsed.getTime();
+      const existingEndMs = existingStartMs + existingDur * 60 * 1000;
+      return newStartMs < existingEndMs && newEndMs > existingStartMs;
+    });
+
+    if (conflict) {
+      return NextResponse.json(
+        { error: 'That time slot has just been booked. Please pick another available slot.' },
+        { status: 409 }
+      );
     }
 
     const commissionRate = practice.custom_commission_rate
