@@ -47,7 +47,7 @@ No security-focused audit or access-control changes were performed. Independent 
 
 ### Verification and outstanding work
 
-Scheduling unit tests and TypeScript checks passed. Production build results are recorded below. No live payment, registration, professional approval, two-participant chat/call, transcription or clinical AI workflow was tested. Mobile layouts and browser journeys also require staging verification.
+Three scheduling unit tests passed. TypeScript and the production build passed after the final interface changes. No live payment, registration, professional approval, two-participant chat/call, transcription or clinical AI workflow was tested. Mobile layouts and browser journeys also require staging verification.
 
 ### Deployment requirements
 
