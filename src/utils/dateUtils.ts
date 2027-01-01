@@ -174,3 +174,39 @@ export function fitsAvailabilityPeriod(
     return start >= 0 && end > start && startMinute >= start &&
         startMinute + duration <= end && (startMinute - start) % duration === 0;
 }
+
+/** Find the earliest bookable slot in the next `days` WAT calendar days. */
+export function findNextAvailableSlot(
+    schedule: AvailabilityDay[],
+    blockedDates: string[],
+    duration: number,
+    booked: Array<{ start: number; end: number }>,
+    now: number = Date.now(),
+    days: number = 14
+): string | null {
+    if (!Number.isInteger(duration) || duration < 5 || duration > 240) return null;
+    const today = getWatDateString(new Date(now));
+    const midnight = new Date(`${today}T00:00:00+01:00`).getTime();
+    for (let day = 0; day < days; day++) {
+        const date = getWatDateString(new Date(midnight + day * 86400000));
+        if (blockedDates.includes(date)) continue;
+        const name = getWatDayName(date);
+        let earliest = Infinity;
+        for (const period of schedule) {
+            if (!period.enabled || period.day !== name ||
+                !/^([01]\d|2[0-3]):[0-5]\d$/.test(period.start) ||
+                !/^([01]\d|2[0-3]):[0-5]\d$/.test(period.end)) continue;
+            const start = parseTimeToMinutes(period.start);
+            const end = parseTimeToMinutes(period.end);
+            for (let minute = start; minute + duration <= end; minute += duration) {
+                const slot = new Date(buildWatIso(date, minutesToHHMM(minute))).getTime();
+                const finish = slot + duration * 60000;
+                if (slot <= now + 60000 || booked.some((b) => slot < b.end && finish > b.start)) continue;
+                earliest = Math.min(earliest, slot);
+                break;
+            }
+        }
+        if (Number.isFinite(earliest)) return new Date(earliest).toISOString();
+    }
+    return null;
+}

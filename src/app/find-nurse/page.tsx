@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search,
   ShieldCheck,
@@ -27,6 +27,7 @@ const EMPTY_FILTERS: MarketplaceFilters = {
   location: '',
   consultationType: '',
   maxPrice: '',
+  availability: '',
 };
 
 const QUICK_SERVICES = [
@@ -43,6 +44,9 @@ type SortOption = 'recommended' | 'price_asc' | 'rating_desc' | 'experience_desc
 export default function FindNursePage() {
   const [nurses, setNurses] = useState<MarketplaceProvider[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(12);
+  const requestRef = useRef<AbortController | null>(null);
   const [q, setQ] = useState('');
   const [appliedFilters, setAppliedFilters] = useState<MarketplaceFilters>(EMPTY_FILTERS);
   const [draftFilters, setDraftFilters] = useState<MarketplaceFilters>(EMPTY_FILTERS);
@@ -51,7 +55,12 @@ export default function FindNursePage() {
 
   const fetchNurses = useCallback(
     async (queryText: string, f: MarketplaceFilters) => {
+      requestRef.current?.abort();
+      const controller = new AbortController();
+      requestRef.current = controller;
       setLoading(true);
+      setVisibleCount(12);
+      setLoadError(false);
       try {
         const params = new URLSearchParams({ type: 'nurse' });
         if (queryText.trim()) params.set('q', queryText.trim());
@@ -59,21 +68,29 @@ export default function FindNursePage() {
         if (f.location.trim()) params.set('location', f.location.trim());
         if (f.consultationType) params.set('consultationType', f.consultationType);
         if (f.maxPrice) params.set('maxPrice', f.maxPrice);
+        if (f.availability) params.set('available', f.availability);
 
         const res = await fetch(`/api/marketplace/providers?${params.toString()}`, {
           cache: 'no-store',
+          signal: controller.signal,
         });
+        if (!res.ok) throw new Error('Marketplace request failed');
         const data = await res.json();
-        setNurses(data.providers || []);
+        if (!Array.isArray(data.providers)) throw new Error('Invalid marketplace response');
+        if (!controller.signal.aborted) setNurses(data.providers);
       } catch (err) {
-        console.error('Failed to load nurses:', err);
-        setNurses([]);
+        if (!controller.signal.aborted) {
+          setLoadError(true);
+          setNurses([]);
+        }
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     },
     []
   );
+
+  useEffect(() => () => requestRef.current?.abort(), []);
 
   useEffect(() => {
     const sp = new URLSearchParams(window.location.search);
@@ -84,6 +101,7 @@ export default function FindNursePage() {
       location: sp.get('location') || '',
       consultationType: sp.get('consultationType') || '',
       maxPrice: sp.get('maxPrice') || '',
+      availability: sp.get('available') === 'next14' ? 'next14' : '',
     };
     setQ(initialQ);
     setAppliedFilters(initialFilters);
@@ -139,11 +157,13 @@ export default function FindNursePage() {
     if (appliedFilters.location) count += 1;
     if (appliedFilters.consultationType) count += 1;
     if (appliedFilters.maxPrice) count += 1;
+    if (appliedFilters.availability) count += 1;
     return count;
   }, [appliedFilters]);
 
   const activeChips = useMemo(() => {
     const chips: Array<{ key: keyof MarketplaceFilters | 'q'; label: string }> = [];
+    if (appliedFilters.availability) chips.push({ key: 'availability', label: 'Available in 14 days' });
     if (q.trim()) chips.push({ key: 'q', label: `"${q.trim()}"` });
     if (appliedFilters.speciality) chips.push({ key: 'speciality', label: appliedFilters.speciality });
     if (appliedFilters.location) chips.push({ key: 'location', label: appliedFilters.location });
@@ -316,6 +336,12 @@ export default function FindNursePage() {
               <ProviderCardSkeleton key={i} />
             ))}
           </div>
+        ) : loadError ? (
+          <div role="alert" className="bg-white rounded-2xl border border-border p-8 text-center space-y-3">
+            <h3 className="font-bold text-text-primary">Unable to load nurses</h3>
+            <p className="text-sm text-text-secondary">Check your connection and try again.</p>
+            <Button variant="outline" onClick={() => fetchNurses(q, appliedFilters)}>Try again</Button>
+          </div>
         ) : sortedNurses.length === 0 ? (
           <div className="bg-white rounded-3xl border border-border p-10 sm:p-14 text-center max-w-2xl mx-auto shadow-sm">
             <div className="w-16 h-16 rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center mx-auto mb-4">
@@ -332,11 +358,18 @@ export default function FindNursePage() {
             </Button>
           </div>
         ) : (
+          <>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {sortedNurses.map((nurse) => (
+            {sortedNurses.slice(0, visibleCount).map((nurse) => (
               <ProviderCard key={nurse.id} provider={nurse} accentVariant="warm" />
             ))}
           </div>
+          {visibleCount < sortedNurses.length && (
+            <div className="mt-6 text-center">
+              <Button variant="outline" onClick={() => setVisibleCount((n) => n + 12)}>Show more</Button>
+            </div>
+          )}
+          </>
         )}
       </main>
 

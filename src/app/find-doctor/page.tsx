@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search,
   ShieldCheck,
@@ -28,6 +28,7 @@ const EMPTY_FILTERS: MarketplaceFilters = {
   location: '',
   consultationType: '',
   maxPrice: '',
+  availability: '',
 };
 
 const QUICK_SPECIALITIES = [
@@ -59,10 +60,18 @@ export default function FindDoctorPage() {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [sortBy, setSortBy] = useState<SortOption>('recommended');
   const [initialized, setInitialized] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(12);
+  const requestRef = useRef<AbortController | null>(null);
 
   const fetchProviders = useCallback(
     async (queryText: string, f: MarketplaceFilters) => {
+      requestRef.current?.abort();
+      const controller = new AbortController();
+      requestRef.current = controller;
       setLoading(true);
+      setVisibleCount(12);
+      setLoadError(false);
       try {
         const params = new URLSearchParams({ type: f.providerType || 'all' });
         if (queryText.trim()) params.set('q', queryText.trim());
@@ -70,21 +79,29 @@ export default function FindDoctorPage() {
         if (f.location.trim()) params.set('location', f.location.trim());
         if (f.consultationType) params.set('consultationType', f.consultationType);
         if (f.maxPrice) params.set('maxPrice', f.maxPrice);
+        if (f.availability) params.set('available', f.availability);
 
         const res = await fetch(`/api/marketplace/providers?${params.toString()}`, {
           cache: 'no-store',
+          signal: controller.signal,
         });
+        if (!res.ok) throw new Error('Marketplace request failed');
         const data = await res.json();
-        setProviders(data.providers || []);
+        if (!Array.isArray(data.providers)) throw new Error('Invalid marketplace response');
+        if (!controller.signal.aborted) setProviders(data.providers);
       } catch (err) {
-        console.error('Failed to load providers:', err);
-        setProviders([]);
+        if (!controller.signal.aborted) {
+          setLoadError(true);
+          setProviders([]);
+        }
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     },
     []
   );
+
+  useEffect(() => () => requestRef.current?.abort(), []);
 
   // Read URL params once on mount so PublicNavbar search links work seamlessly
   useEffect(() => {
@@ -96,6 +113,7 @@ export default function FindDoctorPage() {
       location: sp.get('location') || '',
       consultationType: sp.get('consultationType') || '',
       maxPrice: sp.get('maxPrice') || '',
+      availability: sp.get('available') === 'next14' ? 'next14' : '',
     };
     setQ(initialQ);
     setAppliedFilters(initialFilters);
@@ -165,11 +183,13 @@ export default function FindDoctorPage() {
     if (appliedFilters.location) count += 1;
     if (appliedFilters.consultationType) count += 1;
     if (appliedFilters.maxPrice) count += 1;
+    if (appliedFilters.availability) count += 1;
     return count;
   }, [appliedFilters]);
 
   const activeChips = useMemo(() => {
     const chips: Array<{ key: keyof MarketplaceFilters | 'q'; label: string }> = [];
+    if (appliedFilters.availability) chips.push({ key: 'availability', label: 'Available in 14 days' });
     if (q.trim()) chips.push({ key: 'q', label: `"${q.trim()}"` });
     if (appliedFilters.providerType && appliedFilters.providerType !== 'all') {
       chips.push({
@@ -408,6 +428,12 @@ export default function FindDoctorPage() {
               <ProviderCardSkeleton key={i} />
             ))}
           </div>
+        ) : loadError ? (
+          <div role="alert" className="bg-white rounded-2xl border border-border p-8 text-center space-y-3">
+            <h3 className="font-bold text-text-primary">Unable to load professionals</h3>
+            <p className="text-sm text-text-secondary">Check your connection and try again.</p>
+            <Button variant="outline" onClick={() => fetchProviders(q, appliedFilters)}>Try again</Button>
+          </div>
         ) : sortedProviders.length === 0 ? (
           <div className="bg-white rounded-3xl border border-border p-10 sm:p-14 text-center max-w-2xl mx-auto shadow-sm">
             <div className="w-16 h-16 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mx-auto mb-4">
@@ -429,11 +455,18 @@ export default function FindDoctorPage() {
             </div>
           </div>
         ) : (
+          <>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {sortedProviders.map((doc) => (
+            {sortedProviders.slice(0, visibleCount).map((doc) => (
               <ProviderCard key={doc.id} provider={doc} />
             ))}
           </div>
+          {visibleCount < sortedProviders.length && (
+            <div className="mt-6 text-center">
+              <Button variant="outline" onClick={() => setVisibleCount((n) => n + 12)}>Show more</Button>
+            </div>
+          )}
+          </>
         )}
 
         {/* Helpful CTA Strip */}

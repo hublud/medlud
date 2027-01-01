@@ -13,6 +13,7 @@ import {
   ArrowUpRight,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { formatAppointmentDateTime } from '@/utils/dateUtils';
 
 export interface MarketplaceProvider {
   id: string;
@@ -27,6 +28,7 @@ export interface MarketplaceProvider {
   biography?: string;
   profile_photo_url?: string;
   min_price_ngn: number | null;
+  next_available_at?: string | null;
   avg_rating?: number | null;
   rating_count?: number;
   services?: Array<{
@@ -34,6 +36,7 @@ export interface MarketplaceProvider {
     service_name: string;
     consultation_type: string;
     price_ngn: number;
+    promo_price_ngn?: number | null;
   }>;
 }
 
@@ -138,6 +141,11 @@ export const ProviderCard: React.FC<ProviderCardProps> = ({
             </span>
           ) : null}
         </div>
+        <p className="text-xs font-semibold text-primary mb-3">
+          {provider.next_available_at
+            ? `Next available: ${formatAppointmentDateTime(provider.next_available_at)}`
+            : 'No available slots in the next 14 days'}
+        </p>
 
         {/* Bio */}
         <p className="text-sm text-text-secondary line-clamp-2 leading-relaxed mb-4">
@@ -175,7 +183,7 @@ export const ProviderCard: React.FC<ProviderCardProps> = ({
                 >
                   <span className="truncate max-w-[140px]">{s.service_name}</span>
                   <span className="text-primary font-semibold shrink-0">
-                    ₦{Number(s.price_ngn).toLocaleString()}
+                    ₦{(Number(s.promo_price_ngn) > 0 ? Number(s.promo_price_ngn) : Number(s.price_ngn)).toLocaleString()}
                   </span>
                 </span>
               ))}

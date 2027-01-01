@@ -22,6 +22,7 @@ export interface MarketplaceFilters {
   location: string;
   consultationType: string;
   maxPrice: string;
+  availability?: string;
 }
 
 interface FilterDrawerProps {
@@ -239,6 +240,14 @@ export const FilterDrawer: React.FC<FilterDrawerProps> = ({
                 );
               })}
             </div>
+          </section>
+
+          <section>
+            <label className="flex items-center gap-2 text-sm font-semibold text-text-primary">
+              <input type="checkbox" checked={filters.availability === 'next14'}
+                onChange={(e) => update({ availability: e.target.checked ? 'next14' : '' })} />
+              Available in the next 14 days
+            </label>
           </section>
 
           {/* Consultation Mode */}
