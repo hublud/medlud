@@ -26,6 +26,8 @@ export default function NurseMyPracticePage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [editingService, setEditingService] = useState<{ id: string; price: string; duration: string; enabled: boolean } | null>(null);
+  const [serviceFeedback, setServiceFeedback] = useState('');
 
   const [form, setForm] = useState({
     speciality: '',
@@ -173,6 +175,47 @@ export default function NurseMyPracticePage() {
     }
   };
 
+  const saveService = async () => {
+    if (!editingService) return;
+    const price = Number(editingService.price);
+    const duration = Number(editingService.duration);
+    if (!editingService.price || !Number.isFinite(price) || price < 0 ||
+        !Number.isInteger(duration) || duration < 5 || duration > 240) {
+      setServiceFeedback('Enter a valid price and a duration between 5 and 240 minutes.');
+      return;
+    }
+    setSaving(true);
+    setServiceFeedback('');
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const res = await fetch('/api/practice/services', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+        },
+        body: JSON.stringify({ id: editingService.id, price_ngn: price, duration_minutes: duration, is_enabled: editingService.enabled }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not update service.');
+      setServices((prev) => prev.map((s) => s.id === data.service.id ? data.service : s));
+      setEditingService(null);
+      setServiceFeedback('Service updated.');
+    } catch (err: any) {
+      setServiceFeedback(err.message || 'Could not update service.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const setupSteps = [
+    { label: 'Professional profile', done: Boolean(practice?.speciality && practice?.qualifications && practice?.biography), href: '#profile-form' },
+    { label: 'Profile photo', done: Boolean(practice?.profile_photo_url), href: '#profile-form' },
+    { label: 'Approved services', done: services.some((s) => s.is_admin_approved && s.is_enabled), href: '#nursing-services' },
+    { label: 'Availability', done: Boolean(practice?.checklist_progress?.availability_set), href: '/dashboard/nurse/availability' },
+  ];
+  const setupCompleted = setupSteps.filter((step) => step.done).length;
+
   if (loading) {
     return <div className="p-8 text-text-secondary">Loading your nursing practice...</div>;
   }
@@ -221,7 +264,7 @@ export default function NurseMyPracticePage() {
           <div className="text-sm font-semibold text-text-primary">Appointments</div>
           <div className="text-xs text-text-secondary">Scheduled sessions</div>
         </Link>
-        <Link href="/dashboard/staff/emr" className="bg-white p-4 rounded-2xl border border-border hover:border-primary/40 hover:shadow-sm transition-all">
+        <Link href="/dashboard/staff/appointments" className="bg-white p-4 rounded-2xl border border-border hover:border-primary/40 hover:shadow-sm transition-all">
           <Users size={20} className="text-primary mb-2" />
           <div className="text-sm font-semibold text-text-primary">Patients</div>
           <div className="text-xs text-text-secondary">Consultation history</div>
@@ -240,9 +283,28 @@ export default function NurseMyPracticePage() {
         </div>
       </div>
 
+      {practice && (
+        <section className="bg-white rounded-2xl border border-border p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-bold text-text-primary">Practice setup</h2>
+            <span className="text-sm font-semibold text-primary">{setupCompleted} of {setupSteps.length} complete</span>
+          </div>
+          <div className="h-2 rounded-full bg-gray-100 overflow-hidden">
+            <div className="h-full bg-primary" style={{ width: `${setupCompleted / setupSteps.length * 100}%` }} />
+          </div>
+          <div className="flex flex-wrap gap-3">
+            {setupSteps.map((step) => (
+              <Link key={step.label} href={step.href} className="text-sm text-primary hover:underline">
+                {step.done ? '✓' : '○'} {step.label}
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Editable Profile & Photo Form */}
       {practice && (
-        <form onSubmit={handleSave} className="bg-white rounded-3xl border border-border p-6 shadow-sm space-y-5">
+        <form id="profile-form" onSubmit={handleSave} className="bg-white rounded-3xl border border-border p-6 shadow-sm space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-border">
             <div>
               <h2 className="text-lg font-bold text-text-primary">Public Profile &amp; Photo</h2>
@@ -396,7 +458,8 @@ export default function NurseMyPracticePage() {
       )}
 
       {/* Approved Services */}
-      <div className="bg-white rounded-3xl border border-border p-6 shadow-sm">
+      <div id="nursing-services" className="bg-white rounded-3xl border border-border p-6 shadow-sm">
+        {serviceFeedback && <p role="status" className="text-sm text-text-secondary mb-3">{serviceFeedback}</p>}
         <div className="flex items-center justify-between mb-4">
           <div>
             <h2 className="text-lg font-bold text-text-primary flex items-center gap-2">
@@ -415,14 +478,44 @@ export default function NurseMyPracticePage() {
         ) : (
           <div className="space-y-3">
             {services.map((svc) => (
-              <div key={svc.id} className="flex items-center justify-between p-4 rounded-2xl border border-border hover:border-primary/30 transition-colors">
+              <div key={svc.id} className="p-4 rounded-2xl border border-border hover:border-primary/30 transition-colors space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div className="font-semibold text-text-primary">{svc.service_name}</div>
                   <div className="text-xs text-text-secondary">
                     {svc.duration_minutes} mins • {svc.is_admin_approved ? 'Admin Approved' : 'Pending Admin Approval'}
                   </div>
                 </div>
-                <div className="font-bold text-primary">₦{Number(svc.price_ngn).toLocaleString()}</div>
+                  <div className="flex items-center gap-3">
+                    <div className="font-bold text-primary">₦{Number(svc.price_ngn).toLocaleString()}</div>
+                    {svc.is_admin_approved && (
+                      <Button size="sm" variant="outline" onClick={() => {
+                        setServiceFeedback('');
+                        setEditingService({ id: svc.id, price: String(svc.price_ngn), duration: String(svc.duration_minutes || 20), enabled: Boolean(svc.is_enabled) });
+                      }}>Edit</Button>
+                    )}
+                  </div>
+                </div>
+                {editingService && editingService.id === svc.id && (
+                  <div className="flex flex-wrap items-end gap-3">
+                    <label className="text-xs">Price (₦)
+                      <input type="number" min="0" value={editingService.price}
+                        onChange={(e) => setEditingService({ ...editingService, price: e.target.value })}
+                        className="block w-28 border border-border rounded-lg p-2" />
+                    </label>
+                    <label className="text-xs">Minutes
+                      <input type="number" min="5" max="240" value={editingService.duration}
+                        onChange={(e) => setEditingService({ ...editingService, duration: e.target.value })}
+                        className="block w-20 border border-border rounded-lg p-2" />
+                    </label>
+                    <label className="text-xs flex items-center gap-1">
+                      <input type="checkbox" checked={editingService.enabled}
+                        onChange={(e) => setEditingService({ ...editingService, enabled: e.target.checked })} /> Enabled
+                    </label>
+                    <Button size="sm" variant="primary" disabled={saving} onClick={saveService}>Save</Button>
+                    <Button size="sm" variant="outline" onClick={() => setEditingService(null)}>Cancel</Button>
+                  </div>
+                )}
               </div>
             ))}
           </div>

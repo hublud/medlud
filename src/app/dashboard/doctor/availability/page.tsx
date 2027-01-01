@@ -2,12 +2,15 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { Button } from '@/components/ui/Button';
 import { DEFAULT_AVAILABILITY_SCHEDULE, AvailabilityDay } from '@/utils/dateUtils';
 import { Calendar, ArrowLeft, Save, Clock, AlertCircle, CheckCircle2, Plus, Trash2 } from 'lucide-react';
 
 export default function DoctorAvailabilityPage() {
+  const pathname = usePathname();
+  const practiceHref = pathname.startsWith('/dashboard/nurse') ? '/dashboard/nurse/my-practice' : '/dashboard/doctor/my-practice';
   const [userId, setUserId] = useState<string | null>(null);
   const [schedule, setSchedule] = useState<AvailabilityDay[]>(DEFAULT_AVAILABILITY_SCHEDULE);
   const [blockedDates, setBlockedDates] = useState<string[]>([]);
@@ -71,7 +74,7 @@ export default function DoctorAvailabilityPage() {
   return (
     <div className="p-4 sm:p-6 max-w-4xl mx-auto space-y-6 pb-20">
       <div>
-        <Link href="/dashboard/doctor/my-practice" className="inline-flex items-center gap-1.5 text-xs font-medium text-text-secondary hover:text-primary mb-2">
+        <Link href={practiceHref} className="inline-flex items-center gap-1.5 text-xs font-medium text-text-secondary hover:text-primary mb-2">
           <ArrowLeft size={14} /> Back to My Practice
         </Link>
         <h1 className="text-2xl sm:text-3xl font-bold text-text-primary flex items-center gap-2">
@@ -178,7 +181,7 @@ export default function DoctorAvailabilityPage() {
             ))}
           </div>
           <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
-            <Link href="/dashboard/doctor/rate-card" className="text-xs font-semibold text-primary hover:underline">
+            <Link href={pathname.startsWith('/dashboard/nurse') ? practiceHref : '/dashboard/doctor/rate-card'} className="text-xs font-semibold text-primary hover:underline">
               Also manage consultation services &amp; prices →
             </Link>
             <Button type="submit" variant="primary" disabled={saving || !userId} className="flex items-center gap-2">

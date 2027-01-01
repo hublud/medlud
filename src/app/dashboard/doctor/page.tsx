@@ -326,17 +326,17 @@ export default function DoctorDashboardOverviewPage() {
               <ChevronRight size={15} className="text-text-secondary group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
             </Link>
             <Link
-              href="/dashboard/staff/emr"
+              href="/dashboard/staff/appointments"
               className="group flex items-center justify-between p-3.5 min-h-[52px] rounded-2xl bg-gray-50 hover:bg-primary/5 border border-border hover:border-primary/30 transition-all"
             >
               <span className="text-sm font-semibold flex items-center gap-2.5">
                 <span className="w-8 h-8 rounded-lg bg-teal-100/70 text-teal-700 flex items-center justify-center shrink-0">
                   <Users size={16} />
                 </span>
-                Patient EMR
+                Consultation History
               </span>
               <span className="text-xs font-semibold text-text-secondary flex items-center gap-1">
-                {uniquePatients} <ChevronRight size={14} className="group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
+                {completed.length} completed <ChevronRight size={14} className="group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
               </span>
             </Link>
           </div>

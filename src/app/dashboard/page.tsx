@@ -28,8 +28,6 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { formatAppointmentDateTime } from '@/utils/dateUtils';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
 
 export default function PatientDashboardPage() {
   const router = useRouter();
@@ -37,6 +35,9 @@ export default function PatientDashboardPage() {
   const [upcoming, setUpcoming] = useState<any[]>([]);
   const [recent, setRecent] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadCount, setReloadCount] = useState(0);
+  const [completedCount, setCompletedCount] = useState(0);
   const [inviteInput, setInviteInput] = useState('');
   const [verifyingPayment, setVerifyingPayment] = useState(false);
   const paymentVerifyRef = React.useRef(false);
@@ -88,119 +89,35 @@ export default function PatientDashboardPage() {
         return;
       }
 
-      const { data } = await (supabase as any)
-        .from('appointments')
-        .select('*')
-        .eq('user_id', user.id)
-        .order('date', { ascending: false, nullsFirst: false })
-        .order('created_at', { ascending: false });
-
-      const all = data || [];
-      const upcomingStatuses = ['pending', 'confirmed', 'scheduled', 'awaiting_payment', 'in_progress', 'active'];
-      const completedStatuses = ['completed'];
-
-      setUpcoming(all.filter((a: any) => upcomingStatuses.includes((a.status || '').toLowerCase())));
-      setRecent(
-        all
-          .filter((a: any) => completedStatuses.includes((a.status || '').toLowerCase()))
-          .slice(0, 5)
-      );
-      setLoading(false);
+      setLoading(true);
+      setLoadError(false);
+      try {
+        const { data, error } = await (supabase as any)
+          .from('appointments')
+          .select('*')
+          .eq('user_id', user.id)
+          .order('date', { ascending: false, nullsFirst: false })
+          .order('created_at', { ascending: false });
+        if (error) throw error;
+        const all = data || [];
+        const upcomingStatuses = ['pending', 'confirmed', 'scheduled', 'awaiting_payment', 'in_progress', 'active'];
+        const completed = all.filter((a: any) => (a.status || '').toLowerCase() === 'completed');
+        setUpcoming(all.filter((a: any) => upcomingStatuses.includes((a.status || '').toLowerCase()))
+          .sort((a: any, b: any) => new Date(a.date).getTime() - new Date(b.date).getTime()));
+        setCompletedCount(completed.length);
+        setRecent(completed.slice(0, 5));
+      } catch {
+        setLoadError(true);
+      } finally {
+        setLoading(false);
+      }
     };
 
     loadConsultations();
-  }, [user]);
+  }, [user, reloadCount]);
 
   const patientName = profile?.first_name || profile?.full_name?.split(' ')[0] || 'Patient';
   const medId = (profile as any)?.med_id || 'PENDING';
-
-  const handleDownloadLifetimeRecord = () => {
-    const doc = new jsPDF();
-
-    doc.setFillColor(27, 142, 90);
-    doc.rect(0, 0, 210, 34, 'F');
-    doc.setFillColor(212, 175, 55);
-    doc.rect(0, 34, 210, 2.5, 'F');
-
-    doc.setTextColor(255, 255, 255);
-    doc.setFontSize(22);
-    doc.setFont('helvetica', 'bold');
-    doc.text('MEDLUD', 14, 17);
-    doc.setFontSize(9);
-    doc.setFont('helvetica', 'normal');
-    doc.text('Empowering Healthcare Through Intelligence  |  medlud.com', 14, 25);
-
-    doc.setFontSize(11);
-    doc.setFont('helvetica', 'bold');
-    doc.text('LIFETIME MEDICAL RECORD', 196, 17, { align: 'right' });
-    doc.setFontSize(9);
-    doc.setFont('helvetica', 'normal');
-    doc.text(`MED ID: ${medId}`, 196, 25, { align: 'right' });
-
-    doc.setFillColor(248, 250, 252);
-    doc.setDrawColor(226, 232, 240);
-    doc.roundedRect(14, 44, 182, 60, 3, 3, 'FD');
-
-    const p: any = profile || {};
-    const allergies = Array.isArray(p.allergies) ? p.allergies.join(', ') : p.allergies || 'None reported';
-    const conditions = Array.isArray(p.chronic_conditions) ? p.chronic_conditions.join(', ') : p.chronic_conditions || 'None reported';
-    const medications = Array.isArray(p.current_medications) ? p.current_medications.join(', ') : p.current_medications || 'None reported';
-    const ecName = p.emergency_contact_name || 'N/A';
-    const ecRel = p.emergency_contact_relationship || 'N/A';
-    const ecPhone = p.emergency_contact_phone || 'N/A';
-
-    doc.setTextColor(15, 23, 42);
-    doc.setFontSize(10);
-    doc.setFont('helvetica', 'bold');
-    doc.text(`Patient: ${p.full_name || patientName}`, 20, 53);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9);
-    doc.setTextColor(71, 85, 105);
-    doc.text(`Email: ${p.email || user?.email || 'N/A'}`, 20, 60);
-    doc.text(`Blood Group: ${p.blood_group || 'N/A'}   |   Genotype: ${p.genotype || 'N/A'}`, 20, 67);
-    doc.text(`Allergies: ${allergies}`, 20, 74);
-    doc.text(`Conditions: ${conditions}`, 20, 81);
-    doc.text(`Medications: ${medications}`, 20, 88);
-    doc.text(`Emergency Contact: ${ecName} (${ecRel}) — ${ecPhone}`, 20, 95);
-
-    doc.text(`Permanent ID: MED ID: ${medId}`, 130, 53);
-    doc.text(`Gender: ${p.gender || 'N/A'}`, 130, 60);
-    doc.text(`Generated: ${new Date().toLocaleDateString()}`, 130, 67);
-
-    const allConsults = [...upcoming, ...recent];
-    autoTable(doc, {
-      startY: 112,
-      head: [['#', 'Consultation', 'Type', 'Date', 'Status']],
-      body:
-        allConsults.length === 0
-          ? [['-', 'No consultations recorded yet', '-', '-', '-']]
-          : allConsults.map((c, idx) => [
-              String(idx + 1),
-              c.title || 'Medical Consultation',
-              (c.type || 'N/A').toUpperCase(),
-              c.date ? new Date(c.date).toLocaleDateString() : 'N/A',
-              (c.status || 'Confirmed').toUpperCase(),
-            ]),
-      headStyles: { fillColor: [27, 142, 90], textColor: 255, fontStyle: 'bold' },
-      alternateRowStyles: { fillColor: [248, 250, 252] },
-      styles: { fontSize: 9, cellPadding: 3.5 },
-    });
-
-    const pageCount = doc.getNumberOfPages();
-    for (let i = 1; i <= pageCount; i++) {
-      doc.setPage(i);
-      doc.setFontSize(8);
-      doc.setTextColor(148, 163, 184);
-      doc.text(
-        `Medlud Confidential Medical Record  •  MED ID: ${medId}  •  Page ${i} of ${pageCount}`,
-        105,
-        287,
-        { align: 'center' }
-      );
-    }
-
-    doc.save(`Medlud-Lifetime-Record-${medId}.pdf`);
-  };
 
   return (
     <div className="min-h-screen bg-background pb-20 overflow-x-hidden">
@@ -225,7 +142,7 @@ export default function PatientDashboardPage() {
                 Hello, {patientName}
               </h1>
               <p className="text-sm text-emerald-50/90 max-w-lg">
-                Your verified healthcare consultations, prescriptions, and lifetime medical records — all in one place.
+                Find healthcare professionals and manage your online consultations.
               </p>
             </div>
 
@@ -255,13 +172,13 @@ export default function PatientDashboardPage() {
             </div>
             <div>
               <p className="text-[11px] uppercase tracking-wider text-emerald-100/80 font-semibold">Completed</p>
-              <p className="text-xl sm:text-2xl font-extrabold mt-0.5">{recent.length}</p>
+              <p className="text-xl sm:text-2xl font-extrabold mt-0.5">{completedCount}</p>
             </div>
             <div>
-              <p className="text-[11px] uppercase tracking-wider text-emerald-100/80 font-semibold">Health Record</p>
-              <p className="text-sm sm:text-base font-bold mt-1 inline-flex items-center gap-1">
-                <CheckCircle2 size={15} className="text-emerald-200" /> Active
-              </p>
+              <p className="text-[11px] uppercase tracking-wider text-emerald-100/80 font-semibold">History</p>
+              <Link href="/dashboard/patient/consultations" className="text-sm sm:text-base font-bold mt-1 inline-flex items-center gap-1">
+                View consultations <ChevronRight size={15} />
+              </Link>
             </div>
           </div>
         </header>
@@ -290,7 +207,7 @@ export default function PatientDashboardPage() {
                 variant="primary"
                 className="w-full sm:w-auto rounded-xl min-h-[44px] px-5 flex items-center justify-center gap-2 shadow-sm shadow-primary/20"
               >
-                Browse <ArrowRight size={16} />
+                Find a Doctor <ArrowRight size={16} />
               </Button>
             </Link>
           </div>
@@ -317,6 +234,12 @@ export default function PatientDashboardPage() {
           </form>
         </section>
 
+        {loadError && (
+          <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+            Consultations could not be loaded.{' '}
+            <button className="font-semibold underline" onClick={() => setReloadCount((n) => n + 1)}>Try again</button>
+          </div>
+        )}
         {/* UPCOMING CONSULTATIONS */}
         <section className="space-y-4">
           <div className="flex items-center justify-between">
@@ -470,7 +393,7 @@ export default function PatientDashboardPage() {
                         {apt.title || 'Completed Consultation'}
                       </div>
                       <div className="text-xs text-text-secondary">
-                        {apt.date ? new Date(apt.date).toLocaleDateString() : 'Completed'} •{' '}
+                        {apt.date ? formatAppointmentDateTime(apt.date) : 'Completed'} •{' '}
                         <span className="capitalize">{apt.type || 'Consultation'}</span>
                       </div>
                     </div>
@@ -486,67 +409,6 @@ export default function PatientDashboardPage() {
           )}
         </section>
 
-        {/* MY HEALTH RECORDS */}
-        <section className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <h2 className="text-xl font-bold text-text-primary tracking-tight">My Health Records</h2>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleDownloadLifetimeRecord}
-              className="w-full sm:w-auto rounded-xl flex items-center justify-center gap-2 border-primary/30 text-primary hover:bg-primary/5"
-            >
-              <Download size={15} /> Download Lifetime Record (PDF)
-            </Button>
-          </div>
-
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            {[
-              {
-                title: 'Medical History',
-                sub: 'Longitudinal record',
-                icon: FileText,
-                color: 'bg-emerald-50 text-primary',
-                href: '/dashboard/emr?filter=ALL',
-              },
-              {
-                title: 'Prescriptions',
-                sub: 'Active & past meds',
-                icon: Pill,
-                color: 'bg-sky-50 text-sky-700',
-                href: '/dashboard/emr?filter=PRESCRIPTION',
-              },
-              {
-                title: 'Lab Results',
-                sub: 'Verified test reports',
-                icon: FlaskConical,
-                color: 'bg-amber-50 text-amber-700',
-                href: '/dashboard/emr?filter=LAB',
-              },
-              {
-                title: 'Imaging & Referrals',
-                sub: 'Scans & clinic notes',
-                icon: Scan,
-                color: 'bg-teal-50 text-teal-700',
-                href: '/dashboard/emr?filter=REFERRAL',
-              },
-            ].map((item) => (
-              <Link
-                key={item.title}
-                href={item.href}
-                className="group bg-white p-4 sm:p-5 rounded-2xl border border-border hover:border-primary/40 hover:shadow-md transition-all"
-              >
-                <div className={`w-10 h-10 rounded-xl flex items-center justify-center mb-3 ${item.color} group-hover:scale-105 transition-transform`}>
-                  <item.icon size={20} />
-                </div>
-                <div className="text-sm font-bold text-text-primary group-hover:text-primary transition-colors">
-                  {item.title}
-                </div>
-                <div className="text-xs text-text-secondary mt-0.5">{item.sub}</div>
-              </Link>
-            ))}
-          </div>
-        </section>
       </div>
     </div>
   );

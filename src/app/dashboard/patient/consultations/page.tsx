@@ -24,6 +24,8 @@ export default function PatientConsultationsPage() {
   const { user } = useAuth();
   const [appointments, setAppointments] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadCount, setReloadCount] = useState(0);
   const [tab, setTab] = useState('All');
   const [search, setSearch] = useState('');
 
@@ -33,16 +35,24 @@ export default function PatientConsultationsPage() {
         setLoading(false);
         return;
       }
-      const { data } = await (supabase as any)
-        .from('appointments')
-        .select('*')
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: false });
-      setAppointments(data || []);
-      setLoading(false);
+      setLoading(true);
+      setLoadError(false);
+      try {
+        const { data, error } = await (supabase as any)
+          .from('appointments')
+          .select('*')
+          .eq('user_id', user.id)
+          .order('date', { ascending: false, nullsFirst: false });
+        if (error) throw error;
+        setAppointments(data || []);
+      } catch {
+        setLoadError(true);
+      } finally {
+        setLoading(false);
+      }
     };
     load();
-  }, [user]);
+  }, [user, reloadCount]);
 
   const tabCounts = useMemo(() => {
     const counts: Record<string, number> = {
@@ -159,6 +169,11 @@ export default function PatientConsultationsPage() {
           {[1, 2, 3].map((i) => (
             <div key={i} className="bg-white rounded-2xl border border-border p-5 h-20 animate-pulse" />
           ))}
+        </div>
+      ) : loadError ? (
+        <div role="alert" className="bg-red-50 rounded-2xl border border-red-200 p-5 text-sm text-red-800">
+          Consultations could not be loaded.{' '}
+          <button className="font-semibold underline" onClick={() => setReloadCount((n) => n + 1)}>Try again</button>
         </div>
       ) : filtered.length === 0 ? (
         <div className="bg-white rounded-3xl border border-dashed border-border p-12 text-center space-y-3">
