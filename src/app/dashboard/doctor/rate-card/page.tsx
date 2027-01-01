@@ -23,6 +23,7 @@ const PLATFORM_COMMISSION_RATE = 0.20; // 20% default Medlud commission (admin-c
 export default function DoctorRateCardPage() {
   const [userId, setUserId] = useState<string | null>(null);
   const [services, setServices] = useState<any[]>([]);
+  const [editingService, setEditingService] = useState<{ id: string; price: string; duration: string; enabled: boolean } | null>(null);
   const [schedule, setSchedule] = useState<AvailabilityDay[]>(DEFAULT_AVAILABILITY_SCHEDULE);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -124,6 +125,38 @@ export default function DoctorRateCardPage() {
     await loadAll(userId);
   };
 
+  const saveService = async () => {
+    if (!editingService || !userId) return;
+    const price = Number(editingService.price);
+    const duration = Number(editingService.duration);
+    if (!editingService.price || !Number.isFinite(price) || price < 0 ||
+        !Number.isInteger(duration) || duration < 5 || duration > 240) {
+      setServiceMsg({ type: 'error', text: 'Enter a valid price and a duration between 5 and 240 minutes.' });
+      return;
+    }
+    setSaving(true);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const res = await fetch('/api/practice/services', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+        },
+        body: JSON.stringify({ id: editingService.id, price_ngn: price, duration_minutes: duration, is_enabled: editingService.enabled }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not update service.');
+      setEditingService(null);
+      setServiceMsg({ type: 'success', text: 'Service updated.' });
+      await loadAll(userId);
+    } catch (err: any) {
+      setServiceMsg({ type: 'error', text: err.message || 'Could not update service.' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const deleteService = async (id: string) => {
     if (!userId) return;
     const { data: { session } } = await supabase.auth.getSession();
@@ -174,7 +207,7 @@ export default function DoctorRateCardPage() {
   const previewPrice = Number(newService.price_ngn) || 0;
   const estCommission = previewPrice * PLATFORM_COMMISSION_RATE;
   const estEarnings = previewPrice - estCommission;
-  const enabledDaysCount = schedule.filter((d) => d.enabled).length;
+  const enabledDaysCount = new Set(schedule.filter((d) => d.enabled).map((d) => d.day)).size;
 
   return (
     <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-6 pb-20">
@@ -325,9 +358,32 @@ export default function DoctorRateCardPage() {
                     <div className="text-sm font-bold text-primary mt-2">
                       ₦{Number(svc.price_ngn).toLocaleString()} • {svc.duration_minutes} mins
                     </div>
+                    {editingService && editingService.id === svc.id && (
+                      <div className="mt-3 flex flex-wrap items-end gap-3">
+                        <label className="text-xs">Price (₦)
+                          <input type="number" min="0" value={editingService.price}
+                            onChange={(e) => setEditingService({ ...editingService, price: e.target.value })}
+                            className="block w-28 border border-border rounded-lg p-2" />
+                        </label>
+                        <label className="text-xs">Minutes
+                          <input type="number" min="5" max="240" value={editingService.duration}
+                            onChange={(e) => setEditingService({ ...editingService, duration: e.target.value })}
+                            className="block w-20 border border-border rounded-lg p-2" />
+                        </label>
+                        <label className="text-xs flex items-center gap-1">
+                          <input type="checkbox" checked={editingService.enabled}
+                            onChange={(e) => setEditingService({ ...editingService, enabled: e.target.checked })} /> Enabled
+                        </label>
+                        <Button size="sm" variant="primary" disabled={saving} onClick={saveService}>Save</Button>
+                        <Button size="sm" variant="outline" onClick={() => setEditingService(null)}>Cancel</Button>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
+                    <Button size="sm" variant="outline" onClick={() => setEditingService({
+                      id: svc.id, price: String(svc.price_ngn), duration: String(svc.duration_minutes || 20), enabled: Boolean(svc.is_enabled),
+                    })}>Edit</Button>
                     <Button size="sm" variant={svc.is_published ? 'outline' : 'primary'} onClick={() => togglePublish(svc)}>
                       <Eye size={14} className="mr-1" /> {svc.is_published ? 'Unpublish' : 'Publish'}
                     </Button>
@@ -377,7 +433,7 @@ export default function DoctorRateCardPage() {
 
             <div className="divide-y divide-border">
               {schedule.map((item, idx) => (
-                <div key={item.day} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div key={`${item.day}-${idx}`} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <label className="flex items-center gap-3 cursor-pointer min-w-[130px]">
                     <input
                       type="checkbox"
@@ -414,7 +470,10 @@ export default function DoctorRateCardPage() {
 
             <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
               <p className="text-xs text-text-secondary">
-                All hours use West Africa Time (WAT / GMT+1).
+                All hours use West Africa Time (WAT / GMT+1).{' '}
+                <Link href="/dashboard/doctor/availability" className="text-primary hover:underline">
+                  Manage additional periods
+                </Link>
               </p>
               <Button
                 type="submit"

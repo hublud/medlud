@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import {
-  DEFAULT_AVAILABILITY_SCHEDULE,
   AvailabilityDay,
   getWatDateString,
   getWatDayName,
@@ -19,7 +18,7 @@ function resolveSchedule(raw: any): { schedule: AvailabilityDay[]; configured: b
   if (Array.isArray(raw) && raw.length > 0) {
     return { schedule: raw as AvailabilityDay[], configured: true };
   }
-  return { schedule: DEFAULT_AVAILABILITY_SCHEDULE, configured: false };
+  return { schedule: [], configured: false };
 }
 
 export async function GET(req: NextRequest) {
@@ -45,21 +44,24 @@ export async function GET(req: NextRequest) {
     }
 
     let durationMinutes = Number.isFinite(durationParam) && durationParam >= 5 ? Math.min(Math.round(durationParam), 240) : 0;
-    if (!durationMinutes && serviceId) {
+    if (serviceId) {
       const { data: svc } = await (supabaseAdmin as any)
         .from('provider_services')
         .select('duration_minutes')
         .eq('id', serviceId)
         .eq('provider_id', providerId)
+        .eq('is_enabled', true)
+        .eq('is_published', true)
         .maybeSingle();
-      if (svc?.duration_minutes && Number(svc.duration_minutes) > 0) {
-        durationMinutes = Number(svc.duration_minutes);
-      }
+      if (!svc) return NextResponse.json({ error: 'Service not found' }, { status: 404 });
+      durationMinutes = Number(svc.duration_minutes) > 0 ? Number(svc.duration_minutes) : 20;
     }
     if (!durationMinutes) durationMinutes = 30;
 
     const { schedule, configured } = resolveSchedule(practice.checklist_progress?.availability);
     const availabilitySet = Boolean(practice.checklist_progress?.availability_set) || configured;
+    const blockedDates: string[] = Array.isArray(practice.checklist_progress?.blocked_dates)
+      ? practice.checklist_progress.blocked_dates : [];
 
     const todayWat = getWatDateString();
     const targetDate = requestedDate && DATE_RE.test(requestedDate) ? requestedDate : todayWat;
@@ -71,7 +73,7 @@ export async function GET(req: NextRequest) {
       const d = new Date(baseNoonUtc + i * 24 * 60 * 60 * 1000);
       const dateStr = getWatDateString(d);
       const dayName = getWatDayName(dateStr);
-      const dayCfg = schedule.find((s) => s.day.toLowerCase() === dayName.toLowerCase());
+      const dayCfg = schedule.find((s) => s.day.toLowerCase() === dayName.toLowerCase() && s.enabled);
       const shortLabel = d.toLocaleDateString('en-NG', {
         weekday: 'short',
         day: 'numeric',
@@ -82,14 +84,15 @@ export async function GET(req: NextRequest) {
         date: dateStr,
         day_name: dayName,
         short_label: shortLabel,
-        enabled: Boolean(dayCfg?.enabled),
+        enabled: Boolean(dayCfg?.enabled) && !blockedDates.includes(dateStr),
       });
     }
 
     const dayName = getWatDayName(targetDate);
-    const dayCfg = schedule.find((s) => s.day.toLowerCase() === dayName.toLowerCase());
+    const windows = blockedDates.includes(targetDate) ? [] :
+      schedule.filter((s) => s.day.toLowerCase() === dayName.toLowerCase() && s.enabled);
 
-    if (!dayCfg || !dayCfg.enabled) {
+    if (!windows.length) {
       return NextResponse.json({
         date: targetDate,
         day_name: dayName,
@@ -102,9 +105,11 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const startMin = parseTimeToMinutes(dayCfg.start);
-    const endMin = parseTimeToMinutes(dayCfg.end);
-    if (startMin < 0 || endMin <= startMin) {
+    const validWindows = windows.filter((w) => {
+      const start = parseTimeToMinutes(w.start);
+      return start >= 0 && parseTimeToMinutes(w.end) > start;
+    }).sort((a, b) => a.start.localeCompare(b.start));
+    if (!validWindows.length) {
       return NextResponse.json({
         date: targetDate,
         day_name: dayName,
@@ -151,7 +156,10 @@ export async function GET(req: NextRequest) {
     }> = [];
 
     const stepMin = durationMinutes;
-    for (let m = startMin; m + durationMinutes <= endMin; m += stepMin) {
+    for (const window of validWindows) {
+      const startMin = parseTimeToMinutes(window.start);
+      const endMin = parseTimeToMinutes(window.end);
+      for (let m = startMin; m + durationMinutes <= endMin; m += stepMin) {
       const hhmm = minutesToHHMM(m);
       const iso = buildWatIso(targetDate, hhmm);
       const slotStartMs = new Date(iso).getTime();
@@ -167,13 +175,15 @@ export async function GET(req: NextRequest) {
         available: !isPast && !isBooked,
         reason: isPast ? 'past' : isBooked ? 'booked' : null,
       });
+      }
     }
 
     return NextResponse.json({
       date: targetDate,
       day_name: dayName,
       day_enabled: true,
-      window: { start: dayCfg.start, end: dayCfg.end },
+      window: { start: validWindows[0].start, end: validWindows[validWindows.length - 1].end },
+      windows: validWindows.map(({ start, end }) => ({ start, end })),
       duration_minutes: durationMinutes,
       availability_configured: availabilitySet,
       availability: schedule,

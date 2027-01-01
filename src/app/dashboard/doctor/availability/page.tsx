@@ -5,11 +5,13 @@ import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import { Button } from '@/components/ui/Button';
 import { DEFAULT_AVAILABILITY_SCHEDULE, AvailabilityDay } from '@/utils/dateUtils';
-import { Calendar, ArrowLeft, Save, Clock, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Calendar, ArrowLeft, Save, Clock, AlertCircle, CheckCircle2, Plus, Trash2 } from 'lucide-react';
 
 export default function DoctorAvailabilityPage() {
   const [userId, setUserId] = useState<string | null>(null);
   const [schedule, setSchedule] = useState<AvailabilityDay[]>(DEFAULT_AVAILABILITY_SCHEDULE);
+  const [blockedDates, setBlockedDates] = useState<string[]>([]);
+  const [newBlockedDate, setNewBlockedDate] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -20,6 +22,7 @@ export default function DoctorAvailabilityPage() {
         setUserId(user.id);
         const res = await fetch(`/api/practice/availability?providerId=${user.id}`);
         const data = await res.json();
+        if (Array.isArray(data.blocked_dates)) setBlockedDates(data.blocked_dates);
         if (Array.isArray(data.availability) && data.availability.length > 0) {
           setSchedule(data.availability);
         }
@@ -47,7 +50,7 @@ export default function DoctorAvailabilityPage() {
           'Content-Type': 'application/json',
           ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
         },
-        body: JSON.stringify({ provider_id: userId, availability: schedule }),
+        body: JSON.stringify({ provider_id: userId, availability: schedule, blocked_dates: blockedDates }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -102,7 +105,7 @@ export default function DoctorAvailabilityPage() {
 
           <div className="divide-y divide-border">
             {schedule.map((item, idx) => (
-              <div key={item.day} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div key={`${item.day}-${idx}`} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <label className="flex items-center gap-3 cursor-pointer min-w-[140px]">
                   <input
                     type="checkbox"
@@ -119,6 +122,7 @@ export default function DoctorAvailabilityPage() {
                   <Clock size={14} className="text-text-secondary" />
                   <input
                     type="time"
+                    aria-label={`${item.day} start time`}
                     disabled={!item.enabled}
                     value={item.start}
                     onChange={(e) => updateDay(idx, 'start', e.target.value)}
@@ -127,16 +131,52 @@ export default function DoctorAvailabilityPage() {
                   <span className="text-text-secondary">to</span>
                   <input
                     type="time"
+                    aria-label={`${item.day} end time`}
                     disabled={!item.enabled}
                     value={item.end}
                     onChange={(e) => updateDay(idx, 'end', e.target.value)}
                     className="px-2.5 py-1.5 rounded-lg border border-border text-sm disabled:opacity-40"
                   />
+                  <button type="button" className="p-1 text-primary" aria-label={`Add period on ${item.day}`}
+                    title="Add another period"
+                    onClick={() => setSchedule((prev) => [
+                      ...prev.slice(0, idx + 1),
+                      { day: item.day, enabled: true, start: '17:00', end: '18:00' },
+                      ...prev.slice(idx + 1),
+                    ])}>
+                    <Plus size={16} />
+                  </button>
+                  {schedule.filter((d) => d.day === item.day).length > 1 && (
+                    <button type="button" className="p-1 text-red-600" aria-label={`Remove period on ${item.day}`}
+                      onClick={() => setSchedule((prev) => prev.filter((_, i) => i !== idx))}>
+                      <Trash2 size={16} />
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
           </div>
 
+          <div className="border-t border-border pt-4 space-y-3">
+            <h2 className="font-semibold text-text-primary">Blocked dates</h2>
+            <p className="text-xs text-text-secondary">Patients cannot book on these dates (WAT).</p>
+            <div className="flex items-center gap-2">
+              <input type="date" aria-label="Date to block" value={newBlockedDate}
+                onChange={(e) => setNewBlockedDate(e.target.value)}
+                className="border border-border rounded-lg p-2 text-sm" />
+              <button type="button" disabled={!newBlockedDate} className="text-primary text-sm font-semibold"
+                onClick={() => {
+                  if (newBlockedDate) setBlockedDates((prev) => [...new Set([...prev, newBlockedDate])].sort());
+                  setNewBlockedDate('');
+                }}>Add date</button>
+            </div>
+            {blockedDates.map((date) => (
+              <div key={date} className="flex items-center gap-3 text-sm">
+                <span>{date}</span>
+                <button type="button" className="text-red-600" onClick={() => setBlockedDates((prev) => prev.filter((d) => d !== date))}>Remove</button>
+              </div>
+            ))}
+          </div>
           <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
             <Link href="/dashboard/doctor/rate-card" className="text-xs font-semibold text-primary hover:underline">
               Also manage consultation services &amp; prices →

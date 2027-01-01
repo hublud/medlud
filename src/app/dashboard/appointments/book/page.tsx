@@ -98,11 +98,10 @@ function BookConsultationContent() {
       setSelectedSlotIso('');
       setSelectedSlotLabel('');
       try {
-        const duration = Number(service.duration_minutes) || 30;
         const res = await fetch(
           `/api/practice/slots?providerId=${encodeURIComponent(providerId)}&date=${encodeURIComponent(
             selectedDate
-          )}&duration=${duration}`,
+          )}&serviceId=${encodeURIComponent(service.id)}`,
           { cache: 'no-store' }
         );
         const data = await res.json();

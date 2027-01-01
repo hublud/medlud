@@ -5,7 +5,7 @@ import { getAuthenticatedUser } from '@/lib/auth-server';
 import {
   getWatDateString,
   getWatDayName,
-  parseTimeToMinutes,
+  fitsAvailabilityPeriod,
   parseAppointmentDate,
 } from '@/utils/dateUtils';
 import { isBlockingAppointment } from '@/lib/consultation-helpers';
@@ -44,7 +44,7 @@ export async function POST(req: NextRequest) {
     }
 
     const nowMs = Date.now();
-    if (bookingDate.getTime() < nowMs - 2 * 60 * 1000) {
+    if (bookingDate.getTime() <= nowMs) {
       return NextResponse.json(
         { error: 'Please select a future date and time slot.' },
         { status: 400 }
@@ -90,13 +90,20 @@ export async function POST(req: NextRequest) {
 
     // Validate selected slot falls inside provider's configured available hours (WAT)
     const availability = practice.checklist_progress?.availability;
-    if (Array.isArray(availability) && availability.length > 0 && practice.checklist_progress?.availability_set) {
+    if (!Array.isArray(availability) || !practice.checklist_progress?.availability_set) {
+      return NextResponse.json({ error: 'This provider has not configured availability.' }, { status: 400 });
+    }
+    {
       const watDateStr = getWatDateString(bookingDate);
+      if (Array.isArray(practice.checklist_progress?.blocked_dates) &&
+          practice.checklist_progress.blocked_dates.includes(watDateStr)) {
+        return NextResponse.json({ error: 'This provider is unavailable on the selected date.' }, { status: 400 });
+      }
       const dayName = getWatDayName(watDateStr);
-      const dayCfg = availability.find(
-        (d: any) => String(d?.day || '').toLowerCase() === dayName.toLowerCase()
+      const windows = availability.filter(
+        (d: any) => d?.enabled && String(d?.day || '').toLowerCase() === dayName.toLowerCase()
       );
-      if (!dayCfg || !dayCfg.enabled) {
+      if (!windows.length) {
         return NextResponse.json(
           { error: `This provider is not available on ${dayName}s. Please pick an available day.` },
           { status: 400 }
@@ -104,16 +111,12 @@ export async function POST(req: NextRequest) {
       }
       const watTimeDate = new Date(bookingDate.getTime() + 60 * 60 * 1000);
       const slotStartMin = watTimeDate.getUTCHours() * 60 + watTimeDate.getUTCMinutes();
-      const slotEndMin = slotStartMin + durationMinutes;
-      const windowStartMin = parseTimeToMinutes(dayCfg.start);
-      const windowEndMin = parseTimeToMinutes(dayCfg.end);
-      if (windowStartMin >= 0 && windowEndMin > windowStartMin) {
-        if (slotStartMin < windowStartMin || slotEndMin > windowEndMin) {
-          return NextResponse.json(
-            { error: `Please choose a time slot between ${dayCfg.start} and ${dayCfg.end} WAT on ${dayName}.` },
-            { status: 400 }
-          );
-        }
+      const fitsWindow = windows.some((window: any) => fitsAvailabilityPeriod(slotStartMin, durationMinutes, window));
+      if (!fitsWindow || bookingDate.getUTCSeconds() !== 0 || bookingDate.getUTCMilliseconds() !== 0) {
+        return NextResponse.json(
+          { error: `Please select an available time slot on ${dayName}.` },
+          { status: 400 }
+        );
       }
     }
 

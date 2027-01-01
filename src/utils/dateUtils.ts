@@ -161,3 +161,16 @@ export function minutesToHHMM(totalMinutes: number): string {
     const m = totalMinutes % 60;
     return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
+
+/** Check the same period boundaries and slot grid used by the availability picker. */
+export function fitsAvailabilityPeriod(
+    startMinute: number,
+    duration: number,
+    period: AvailabilityDay
+): boolean {
+    if (!period.enabled || !Number.isInteger(duration) || duration <= 0) return false;
+    const start = parseTimeToMinutes(period.start);
+    const end = parseTimeToMinutes(period.end);
+    return start >= 0 && end > start && startMinute >= start &&
+        startMinute + duration <= end && (startMinute - start) % duration === 0;
+}

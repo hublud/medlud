@@ -1,11 +1,7 @@
 import { NextResponse } from 'next/server';
-import OpenAI from 'openai';
+import { getOpenAI } from '@/lib/openai';
 
 // Initialize OpenAI client
-const openai = new OpenAI({
-    apiKey: process.env.OPENAI_API_KEY,
-});
-
 export async function POST(req: Request) {
     try {
         const { diagnosisNotes, treatmentInstructions, symptoms, isPregnant, knownConditions } = await req.json();
@@ -36,7 +32,7 @@ export async function POST(req: Request) {
         }
         `;
 
-        const completion = await openai.chat.completions.create({
+        const completion = await getOpenAI().chat.completions.create({
             model: 'gpt-4o-mini',
             messages: [{ role: 'system', content: prompt }],
             response_format: { type: 'json_object' },

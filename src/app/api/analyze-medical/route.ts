@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { openai } from '@/lib/openai';
+import { getOpenAI } from '@/lib/openai';
 
 export async function POST(req: Request) {
     try {
@@ -22,7 +22,7 @@ You must output ONLY valid JSON in the following format:
 Limit "suggestedActions" to 3 items.
         `;
 
-        const completion = await openai.chat.completions.create({
+        const completion = await getOpenAI().chat.completions.create({
             model: 'gpt-4o-mini',
             messages: [
                 { role: 'system', content: systemPrompt },

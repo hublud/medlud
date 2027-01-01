@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { openai } from '@/lib/openai';
+import { getOpenAI } from '@/lib/openai';
 import { supabaseAdmin } from '@/lib/supabase';
 
 const MATERNAL_SYSTEM_PROMPT = `
@@ -80,7 +80,7 @@ export async function POST(req: Request) {
 
         const lastUserMessage = messages[messages.length - 1]?.content;
 
-        const completion = await openai.chat.completions.create({
+        const completion = await getOpenAI().chat.completions.create({
             model: 'gpt-4o',
             messages: [
                 { role: 'system', content: contextPrompt },

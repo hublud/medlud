@@ -97,10 +97,8 @@ export async function GET(req: NextRequest) {
       results = results.filter((p: any) => p.min_price_ngn !== null && p.min_price_ngn <= maxPrice);
     }
 
-    // For nurses, only show nurses with at least one approved published service
-    if (type === 'nurse') {
-      results = results.filter((p: any) => p.services.length > 0);
-    }
+    // Only list providers who currently offer a bookable service.
+    results = results.filter((p: any) => p.services.length > 0);
 
     return NextResponse.json({ providers: results });
   } catch (err: any) {

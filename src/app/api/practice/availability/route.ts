@@ -28,6 +28,18 @@ function sanitizeAvailability(availability: any[]): { valid: boolean; cleaned: a
     cleaned.push({ day, enabled, start, end });
   }
 
+  for (let i = 0; i < cleaned.length; i++) {
+    const first = cleaned[i];
+    if (!first.enabled) continue;
+    for (let j = i + 1; j < cleaned.length; j++) {
+      const second = cleaned[j];
+      if (second.enabled && first.day === second.day &&
+          first.start < second.end && second.start < first.end) {
+        return { valid: false, cleaned: [], error: `Availability periods overlap on ${first.day}.` };
+      }
+    }
+  }
+
   return { valid: true, cleaned };
 }
 
@@ -49,6 +61,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       availability,
       availability_set,
+      blocked_dates: practice?.checklist_progress?.blocked_dates || [],
     });
   } catch (err: any) {
     return NextResponse.json({ error: err.message || 'Internal server error' }, { status: 500 });
@@ -63,7 +76,7 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const { provider_id, availability } = body;
+    const { provider_id, availability, blocked_dates } = body;
     if (!provider_id || !Array.isArray(availability)) {
       return NextResponse.json({ error: 'provider_id and availability array are required' }, { status: 400 });
     }
@@ -75,6 +88,13 @@ export async function POST(req: NextRequest) {
     const { valid, cleaned, error: validationErr } = sanitizeAvailability(availability);
     if (!valid) {
       return NextResponse.json({ error: validationErr || 'Invalid availability data' }, { status: 400 });
+    }
+    if (blocked_dates !== undefined && (!Array.isArray(blocked_dates) || blocked_dates.some((date: unknown) => {
+      if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return true;
+      const parsed = new Date(`${date}T12:00:00Z`);
+      return Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date;
+    }))) {
+      return NextResponse.json({ error: 'Enter valid blocked dates.' }, { status: 400 });
     }
 
     const { data: practice } = await (supabaseAdmin as any)
@@ -91,6 +111,7 @@ export async function POST(req: NextRequest) {
       ...(practice?.checklist_progress || {}),
       availability: cleaned,
       availability_set: cleaned.some((d: any) => d.enabled),
+      ...(blocked_dates !== undefined ? { blocked_dates: [...new Set(blocked_dates)].sort() } : {}),
     };
 
     const { error } = await (supabaseAdmin as any)
@@ -102,7 +123,7 @@ export async function POST(req: NextRequest) {
       .eq('provider_id', provider_id);
 
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-    return NextResponse.json({ availability: cleaned, availability_set: nextChecklist.availability_set });
+    return NextResponse.json({ availability: cleaned, availability_set: nextChecklist.availability_set, blocked_dates: nextChecklist.blocked_dates || [] });
   } catch (err: any) {
     return NextResponse.json({ error: err.message || 'Internal server error' }, { status: 500 });
   }
