@@ -555,7 +555,10 @@ export async function notifyUpcomingAppointmentReminder(appointmentId: string) {
             const aptDate = new Date(apt.date);
             if (!Number.isNaN(aptDate.getTime())) {
                 const diffMins = Math.max(1, Math.round((aptDate.getTime() - Date.now()) / 60000));
-                minsUntilLabel = `in ${diffMins} minute${diffMins === 1 ? '' : 's'}`;
+                const diffHours = Math.round(diffMins / 60);
+                minsUntilLabel = diffMins >= 60
+                    ? `in about ${diffHours} hour${diffHours === 1 ? '' : 's'}`
+                    : `in ${diffMins} minute${diffMins === 1 ? '' : 's'}`;
                 try {
                     dateFormatted = aptDate.toLocaleDateString('en-NG', {
                         weekday: 'long',

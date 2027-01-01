@@ -32,10 +32,11 @@ export async function GET(req: Request) {
             }
         }
 
-        // 2. Send 10–15 minute email reminders for confirmed/scheduled & paid appointments
-        // Window is 10 minutes wide (9–19 min ahead) to align with the */10 * * * * cron schedule
-        const windowStart = new Date(now + 9 * 60 * 1000).toISOString();
-        const windowEnd = new Date(now + 19 * 60 * 1000).toISOString();
+        // The Hobby cron runs daily at 00:00 UTC. Remind appointments on the next UTC day.
+        const utcMidnight = new Date(now);
+        utcMidnight.setUTCHours(0, 0, 0, 0);
+        const windowStart = new Date(utcMidnight.getTime() + 24 * 60 * 60 * 1000).toISOString();
+        const windowEnd = new Date(utcMidnight.getTime() + 48 * 60 * 60 * 1000).toISOString();
 
         const { data: upcomingAppointments } = await (supabaseAdmin as any)
             .from('appointments')
@@ -43,7 +44,7 @@ export async function GET(req: Request) {
             .in('status', ['confirmed', 'CONFIRMED', 'scheduled', 'SCHEDULED'])
             .eq('payment_status', 'paid')
             .gte('date', windowStart)
-            .lte('date', windowEnd);
+            .lt('date', windowEnd);
 
         const upcomingRemindedIds: string[] = [];
         if (upcomingAppointments && upcomingAppointments.length > 0) {
