@@ -195,6 +195,11 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
                             '',
                             `/dashboard/telemedicine/session/${consultationId}`
                         );
+                    } else if (paymentFlag === 'error') {
+                        setPaymentBanner({
+                            type: 'error',
+                            text: 'We could not confirm your payment yet. If you were debited, wait a moment and refresh.',
+                        });
                     } else if (txRef && (paymentFlag === 'verify' || urlParams.has('trxref') || urlParams.has('reference'))) {
                         setVerifyingPayment(true);
                         try {

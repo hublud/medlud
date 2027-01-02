@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import { Button } from '@/components/ui/Button';
-import { Link2, Copy, Check, Share2, MessageCircle, Mail, ArrowLeft } from 'lucide-react';
+import { formatAppointmentDateTime } from '@/utils/dateUtils';
+import { Link2, Copy, Check, MessageCircle, Mail, ArrowLeft, Zap, Video, Clock } from 'lucide-react';
 
 export default function DoctorConsultationLinksPage() {
   const [userId, setUserId] = useState<string | null>(null);
@@ -14,22 +15,21 @@ export default function DoctorConsultationLinksPage() {
   const [scheduledAt, setScheduledAt] = useState('');
   const [isImmediate, setIsImmediate] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const loadData = async (uid: string) => {
+  const loadData = useCallback(async (uid: string) => {
     const [svcRes, lnkRes] = await Promise.all([
-      fetch(`/api/practice/services?providerId=${uid}`),
-      fetch(`/api/consultation-links?providerId=${uid}`),
+      fetch(`/api/practice/services?providerId=${uid}`, { cache: 'no-store' }),
+      fetch(`/api/consultation-links?providerId=${uid}`, { cache: 'no-store' }),
     ]);
     const svcData = await svcRes.json();
     const lnkData = await lnkRes.json();
     const published = (svcData.services || []).filter((s: any) => s.is_published && s.is_enabled);
     setServices(published);
-    if (published.length > 0 && !selectedServiceId) {
-      setSelectedServiceId(published[0].id);
-    }
+    setSelectedServiceId((prev) => prev || (published[0]?.id ?? ''));
     setLinks(lnkData.links || []);
-  };
+  }, []);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data: { user } }) => {
@@ -38,26 +38,51 @@ export default function DoctorConsultationLinksPage() {
         loadData(user.id);
       }
     });
-  }, []);
+  }, [loadData]);
+
+  // Poll every 5 seconds while any immediate link is waiting for patient payment
+  useEffect(() => {
+    if (!userId) return;
+    const hasWaitingImmediate = links.some(
+      (l) => l.is_immediate && l.status === 'active' && l.payment_status !== 'paid'
+    );
+    if (!hasWaitingImmediate) return;
+
+    const timer = setInterval(() => {
+      loadData(userId);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [userId, links, loadData]);
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!userId || !selectedServiceId) return;
     setCreating(true);
+    setError(null);
     try {
+      const { data: { session } } = await supabase.auth.getSession();
       const res = await fetch('/api/consultation-links', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+        },
         body: JSON.stringify({
           provider_id: userId,
           service_id: selectedServiceId,
           is_immediate: isImmediate,
-          scheduled_at: scheduledAt ? new Date(scheduledAt).toISOString() : null,
+          scheduled_at: isImmediate || !scheduledAt ? null : new Date(scheduledAt).toISOString(),
         }),
       });
-      if (res.ok) {
-        await loadData(userId);
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data?.error || 'Could not generate consultation link.');
+        return;
       }
+      setScheduledAt('');
+      await loadData(userId);
+    } catch (err: any) {
+      setError(err?.message || 'Could not generate consultation link.');
     } finally {
       setCreating(false);
     }
@@ -75,7 +100,7 @@ export default function DoctorConsultationLinksPage() {
   };
 
   return (
-    <div className="p-6 max-w-6xl mx-auto space-y-6">
+    <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-6 pb-20">
       <div>
         <Link href="/dashboard/doctor/my-practice" className="inline-flex items-center gap-1.5 text-xs font-medium text-text-secondary hover:text-primary mb-2">
           <ArrowLeft size={14} /> Back to My Practice
@@ -90,6 +115,11 @@ export default function DoctorConsultationLinksPage() {
       </div>
 
       <form onSubmit={handleGenerate} className="bg-white rounded-2xl border border-border p-6 shadow-sm space-y-4">
+        {error && (
+          <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
+            {error}
+          </div>
+        )}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
           <div className="md:col-span-2">
             <label className="block text-xs font-medium text-text-secondary mb-1">Select Published Rate Card Service</label>
@@ -110,13 +140,21 @@ export default function DoctorConsultationLinksPage() {
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-text-secondary mb-1">Recommended Date &amp; Time</label>
-            <input
-              type="datetime-local"
-              value={scheduledAt}
-              onChange={(e) => setScheduledAt(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-xl border border-border text-sm bg-white"
-            />
+            <label className="block text-xs font-medium text-text-secondary mb-1">
+              {isImmediate ? 'Start Time' : 'Recommended Date & Time'}
+            </label>
+            {isImmediate ? (
+              <div className="w-full px-3 py-2.5 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 text-sm font-medium flex items-center gap-1.5">
+                <Zap size={14} className="shrink-0" /> Starts on payment
+              </div>
+            ) : (
+              <input
+                type="datetime-local"
+                value={scheduledAt}
+                onChange={(e) => setScheduledAt(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl border border-border text-sm bg-white"
+              />
+            )}
           </div>
           <Button type="submit" variant="primary" disabled={creating || services.length === 0}>
             {creating ? 'Generating...' : 'Generate Secure Link'}
@@ -130,7 +168,7 @@ export default function DoctorConsultationLinksPage() {
             onChange={(e) => setIsImmediate(e.target.checked)}
             className="rounded border-border text-primary"
           />
-          Immediate consultation (patient can join right after payment)
+          Immediate consultation (starts automatically once patient pays — patient joins immediately)
         </label>
       </form>
 
@@ -143,23 +181,58 @@ export default function DoctorConsultationLinksPage() {
         ) : (
           links.map((lnk) => {
             const url = getUrl(lnk.token);
+            const isPaid = lnk.payment_status === 'paid' && Boolean(lnk.appointment_id);
+            const isWaitingImmediate = lnk.is_immediate && !isPaid && lnk.status === 'active';
             return (
               <div key={lnk.id} className="bg-white rounded-2xl border border-border p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <div className="flex items-center gap-2">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-xs font-bold text-primary bg-primary/10 px-2 py-0.5 rounded">
                       {lnk.booking_reference}
                     </span>
                     <span className="text-xs font-medium uppercase text-text-secondary">{lnk.consultation_type}</span>
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-text-primary capitalize">{lnk.status}</span>
+                    {lnk.is_immediate && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                        <Zap size={11} /> Immediate
+                      </span>
+                    )}
+                    <span
+                      className={`text-xs px-2 py-0.5 rounded-full capitalize font-medium ${
+                        isPaid
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : isWaitingImmediate
+                          ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                          : 'bg-gray-100 text-text-primary'
+                      }`}
+                    >
+                      {isPaid ? (lnk.is_immediate ? 'Paid & Live' : 'Paid & Booked') : isWaitingImmediate ? 'Waiting for payment' : lnk.status}
+                    </span>
                   </div>
                   <div className="text-sm font-bold text-text-primary mt-1.5">
                     ₦{Number(lnk.agreed_price_ngn).toLocaleString()} • {lnk.duration_minutes} mins
+                    {!lnk.is_immediate && lnk.scheduled_at && (
+                      <span className="text-xs font-normal text-text-secondary ml-2 inline-flex items-center gap-1">
+                        <Clock size={12} /> {formatAppointmentDateTime(lnk.scheduled_at)}
+                      </span>
+                    )}
                   </div>
+                  {isWaitingImmediate && (
+                    <p className="text-xs text-amber-700 mt-1 flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse inline-block" />
+                      Waiting for patient to pay &amp; join — Join Live Session will appear automatically once paid.
+                    </p>
+                  )}
                   <div className="text-xs text-text-secondary truncate max-w-md mt-0.5">{url}</div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {isPaid && (
+                    <Link href={`/dashboard/telemedicine/session/${lnk.appointment_id}`}>
+                      <Button size="sm" variant="primary" className="inline-flex items-center gap-1.5">
+                        <Video size={14} /> {lnk.is_immediate ? 'Join Live Session' : 'Open Session'}
+                      </Button>
+                    </Link>
+                  )}
                   <Button size="sm" variant="outline" onClick={() => copyLink(lnk.id, lnk.token)}>
                     {copiedId === lnk.id ? <Check size={14} className="mr-1 text-primary" /> : <Copy size={14} className="mr-1" />}
                     {copiedId === lnk.id ? 'Copied' : 'Copy'}

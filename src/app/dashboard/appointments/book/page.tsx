@@ -19,6 +19,7 @@ import {
   Lock,
   Loader2,
   AlertCircle,
+  Zap,
 } from 'lucide-react';
 
 interface TimeSlot {
@@ -44,11 +45,15 @@ function BookConsultationContent() {
   const providerId = searchParams.get('providerId');
   const serviceId = searchParams.get('serviceId');
   const linkToken = searchParams.get('linkToken');
+  const immediateParam = searchParams.get('immediate') === '1';
 
   const [practice, setPractice] = useState<any>(null);
   const [services, setServices] = useState<any[]>([]);
   const [service, setService] = useState<any>(null);
+  const [linkDetails, setLinkDetails] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+
+  const isImmediateLink = Boolean(linkDetails?.is_immediate || (linkToken && immediateParam));
 
   const [selectedDate, setSelectedDate] = useState<string>(() => getWatDateString());
   const [nextDates, setNextDates] = useState<NextDateItem[]>([]);
@@ -71,7 +76,12 @@ function BookConsultationContent() {
         setLoading(false);
         return;
       }
-      const res = await fetch(`/api/practice?providerId=${providerId}`);
+      const [res, linkRes] = await Promise.all([
+        fetch(`/api/practice?providerId=${providerId}`),
+        linkToken
+          ? fetch(`/api/consultation-links?token=${encodeURIComponent(linkToken)}`, { cache: 'no-store' })
+          : Promise.resolve(null),
+      ]);
       const data = await res.json();
       setPractice(data.practice || null);
       const publishedServices = (data.services || []).filter(
@@ -84,13 +94,24 @@ function BookConsultationContent() {
       } else if (publishedServices.length > 0) {
         setService(publishedServices[0]);
       }
+      if (linkRes && linkRes.ok) {
+        const lnkData = await linkRes.json();
+        if (lnkData?.link) {
+          setLinkDetails(lnkData.link);
+          // If this link was already paid, take the patient straight to their live session
+          if (lnkData.link.payment_status === 'paid' && lnkData.link.appointment_id) {
+            router.replace(`/dashboard/telemedicine/session/${lnkData.link.appointment_id}`);
+            return;
+          }
+        }
+      }
       setLoading(false);
     };
     load();
-  }, [providerId, serviceId]);
+  }, [providerId, serviceId, linkToken, router]);
 
   useEffect(() => {
-    if (!providerId || !selectedDate || !service) return;
+    if (!providerId || !selectedDate || !service || isImmediateLink) return;
     let cancelled = false;
 
     const loadSlots = async () => {
@@ -149,7 +170,7 @@ function BookConsultationContent() {
     return () => {
       cancelled = true;
     };
-  }, [providerId, selectedDate, service?.id, service?.duration_minutes, autoPickedInitialDate]);
+  }, [providerId, selectedDate, service?.id, service?.duration_minutes, autoPickedInitialDate, isImmediateLink]);
 
   const handleConfirmBooking = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -159,7 +180,7 @@ function BookConsultationContent() {
       return;
     }
     if (!practice || !service) return;
-    if (!selectedSlotIso) {
+    if (!isImmediateLink && !selectedSlotIso) {
       setError('Please select an available time slot before continuing.');
       return;
     }
@@ -181,7 +202,7 @@ function BookConsultationContent() {
         body: JSON.stringify({
           provider_id: practice.provider_id,
           service_id: service.id,
-          date: selectedSlotIso,
+          date: isImmediateLink ? new Date().toISOString() : selectedSlotIso,
           reason,
           link_token: linkToken,
         }),
@@ -323,6 +344,22 @@ function BookConsultationContent() {
             </div>
           )}
 
+          {isImmediateLink ? (
+            <div className="p-4 sm:p-5 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                <Zap size={18} />
+              </div>
+              <div className="space-y-1">
+                <h2 className="text-sm sm:text-base font-bold text-emerald-950">
+                  Immediate Consultation
+                </h2>
+                <p className="text-xs sm:text-sm text-emerald-800 leading-relaxed">
+                  {practice.full_name} has invited you to start right away. No slot selection needed — as soon as your payment is confirmed, you&apos;ll be redirected straight into the live session room.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <>
           {/* Date Selection */}
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -435,6 +472,8 @@ function BookConsultationContent() {
               </div>
             )}
           </div>
+            </>
+          )}
 
           <div>
             <label className="block text-sm font-bold text-text-primary mb-2">
@@ -453,13 +492,15 @@ function BookConsultationContent() {
           <Button
             type="submit"
             variant="primary"
-            disabled={submitting || !service || (Boolean(user) && !selectedSlotIso)}
+            disabled={submitting || !service || (Boolean(user) && !isImmediateLink && !selectedSlotIso)}
             className="w-full rounded-xl py-3.5 text-sm sm:text-base font-bold shadow-md shadow-primary/20"
           >
             {submitting
               ? 'Preparing Secure Checkout...'
               : user
-              ? `Confirm & Pay ₦${effectivePrice.toLocaleString()}`
+              ? isImmediateLink
+                ? `Pay ₦${effectivePrice.toLocaleString()} & Join Now`
+                : `Confirm & Pay ₦${effectivePrice.toLocaleString()}`
               : 'Log In to Complete Booking'}
           </Button>
 
@@ -515,7 +556,9 @@ function BookConsultationContent() {
               <div className="flex items-center justify-between gap-2">
                 <span className="text-text-secondary">Selected Slot</span>
                 <span className="font-semibold text-text-primary text-right">
-                  {selectedSlotLabel
+                  {isImmediateLink
+                    ? 'Immediate (joins right after payment)'
+                    : selectedSlotLabel
                     ? `${formattedSelectedDate}, ${selectedSlotLabel} (WAT)`
                     : 'Not selected yet'}
                 </span>

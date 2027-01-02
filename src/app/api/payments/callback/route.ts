@@ -22,7 +22,7 @@ export async function GET(req: Request) {
   if (!reference) {
     return NextResponse.redirect(
       fallbackAppointmentId
-        ? `${appUrl}/dashboard/appointments/${fallbackAppointmentId}?payment=error`
+        ? `${appUrl}/dashboard/telemedicine/session/${fallbackAppointmentId}?payment=error`
         : `${appUrl}/dashboard?payment=error`
     );
   }
@@ -48,14 +48,14 @@ export async function GET(req: Request) {
 
     return NextResponse.redirect(
       targetSessionId
-        ? `${appUrl}/dashboard/appointments/${targetSessionId}?payment=error`
+        ? `${appUrl}/dashboard/telemedicine/session/${targetSessionId}?payment=error`
         : `${appUrl}/dashboard?payment=error`
     );
   } catch (err) {
     console.error('[payments/callback] Verification error:', err);
     return NextResponse.redirect(
       fallbackAppointmentId
-        ? `${appUrl}/dashboard/appointments/${fallbackAppointmentId}?payment=error`
+        ? `${appUrl}/dashboard/telemedicine/session/${fallbackAppointmentId}?payment=error`
         : `${appUrl}/dashboard?payment=error`
     );
   }

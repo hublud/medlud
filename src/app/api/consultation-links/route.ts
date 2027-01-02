@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
+import { getAuthenticatedUser } from '@/lib/auth-server';
 import crypto from 'crypto';
 
 export async function GET(req: NextRequest) {
@@ -47,11 +48,20 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    const auth = await getAuthenticatedUser(req);
+    if (!auth.user) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+
     const body = await req.json();
     const { provider_id, service_id, is_immediate = false, scheduled_at, expires_in_hours = 72 } = body;
 
     if (!provider_id || !service_id) {
       return NextResponse.json({ error: 'provider_id and service_id are required' }, { status: 400 });
+    }
+
+    if (auth.user.id !== provider_id && auth.role !== 'admin') {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
     // Retrieve service directly from doctor's published rate card
@@ -82,8 +92,8 @@ export async function POST(req: NextRequest) {
         consultation_type: service.consultation_type,
         agreed_price_ngn: service.price_ngn,
         duration_minutes: service.duration_minutes,
-        is_immediate,
-        scheduled_at: scheduled_at || null,
+        is_immediate: Boolean(is_immediate),
+        scheduled_at: is_immediate ? null : (scheduled_at || null),
         expires_at,
         status: 'active',
         payment_status: 'unpaid',

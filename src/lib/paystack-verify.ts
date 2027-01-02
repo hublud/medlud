@@ -240,14 +240,35 @@ export async function verifyAndProcessPaystackPayment(
         ? metaDuration
         : resolveAppointmentDurationMinutes(appointment, serviceDurations, 20);
 
-    // 1. Confirm & mark appointment as paid
+    // Check whether this booking came from an immediate consultation link
+    let isImmediateLink = false;
+    if (appointment.consultation_link_id) {
+      const { data: linkRow } = await (supabaseAdmin as any)
+        .from('consultation_links')
+        .select('id, is_immediate, duration_minutes')
+        .eq('id', appointment.consultation_link_id)
+        .maybeSingle();
+      isImmediateLink = Boolean(linkRow?.is_immediate);
+    }
+
+    const nowIso = new Date().toISOString();
+    const rawTypeLower = (appointment.type || 'video').toLowerCase();
+    const nextAptStatus = isImmediateLink ? 'ACTIVE' : 'confirmed';
+    const nextConsultStatus = isImmediateLink && rawTypeLower === 'chat' ? 'in-progress' : 'active';
+
+    // 1. Confirm & mark appointment as paid (auto-started as ACTIVE for immediate links)
+    const aptUpdatePayload: Record<string, any> = {
+      status: nextAptStatus,
+      payment_status: 'paid',
+      updated_at: nowIso,
+    };
+    if (isImmediateLink) {
+      aptUpdatePayload.date = nowIso;
+    }
+
     const { error: updateError } = await (supabaseAdmin as any)
       .from('appointments')
-      .update({
-        status: 'confirmed',
-        payment_status: 'paid',
-        updated_at: new Date().toISOString(),
-      })
+      .update(aptUpdatePayload)
       .eq('id', appointment_id);
 
     if (updateError) {
@@ -272,7 +293,11 @@ export async function verifyAndProcessPaystackPayment(
     }
 
     // 3. Ensure live telemedicine session row exists (normalized consultation_type)
-    await ensureConsultationRowForAppointment(appointment, durationMinutes, 'active');
+    await ensureConsultationRowForAppointment(
+      isImmediateLink ? { ...appointment, date: nowIso } : appointment,
+      durationMinutes,
+      nextConsultStatus
+    );
 
     // 4. Record idempotent transaction
     await supabaseAdmin.from('wallet_transactions').insert({

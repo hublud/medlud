@@ -38,13 +38,35 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const bookingDate = new Date(date);
+    const nowMs = Date.now();
+    let consultationLink: any = null;
+    if (link_token) {
+      const { data: foundLink } = await (supabaseAdmin as any)
+        .from('consultation_links')
+        .select('*')
+        .eq('token', link_token)
+        .eq('provider_id', provider_id)
+        .maybeSingle();
+      if (!foundLink) {
+        return NextResponse.json({ error: 'Consultation link not found or invalid' }, { status: 404 });
+      }
+      if (foundLink.expires_at && new Date(foundLink.expires_at).getTime() < nowMs) {
+        return NextResponse.json({ error: 'This consultation link has expired.' }, { status: 400 });
+      }
+      if (foundLink.payment_status === 'paid' && foundLink.appointment_id) {
+        return NextResponse.json({ error: 'This consultation link has already been paid.' }, { status: 409 });
+      }
+      consultationLink = foundLink;
+    }
+
+    const isImmediateLink = Boolean(consultationLink?.is_immediate);
+
+    const bookingDate = isImmediateLink ? new Date(nowMs) : new Date(date);
     if (Number.isNaN(bookingDate.getTime())) {
       return NextResponse.json({ error: 'Invalid booking date' }, { status: 400 });
     }
 
-    const nowMs = Date.now();
-    if (bookingDate.getTime() <= nowMs) {
+    if (!isImmediateLink && bookingDate.getTime() <= nowMs) {
       return NextResponse.json(
         { error: 'Please select a future date and time slot.' },
         { status: 400 }
@@ -81,92 +103,99 @@ export async function POST(req: NextRequest) {
     }
 
     const rawPromo = service.promo_price_ngn != null ? Number(service.promo_price_ngn) : null;
-    const agreedPrice = rawPromo && rawPromo > 0 ? rawPromo : Number(service.price_ngn);
-    const durationMinutes = Number(service.duration_minutes) > 0 ? Number(service.duration_minutes) : 20;
+    const agreedPrice = consultationLink?.agreed_price_ngn != null && Number(consultationLink.agreed_price_ngn) > 0
+      ? Number(consultationLink.agreed_price_ngn)
+      : (rawPromo && rawPromo > 0 ? rawPromo : Number(service.price_ngn));
+    const durationMinutes = consultationLink?.duration_minutes && Number(consultationLink.duration_minutes) > 0
+      ? Number(consultationLink.duration_minutes)
+      : (Number(service.duration_minutes) > 0 ? Number(service.duration_minutes) : 20);
 
     if (!Number.isFinite(agreedPrice) || agreedPrice < 0) {
       return NextResponse.json({ error: 'Invalid service pricing' }, { status: 400 });
     }
 
-    // Validate selected slot falls inside provider's configured available hours (WAT)
-    const availability = practice.checklist_progress?.availability;
-    if (!Array.isArray(availability) || !practice.checklist_progress?.availability_set) {
-      return NextResponse.json({ error: 'This provider has not configured availability.' }, { status: 400 });
-    }
-    {
-      const watDateStr = getWatDateString(bookingDate);
-      if (Array.isArray(practice.checklist_progress?.blocked_dates) &&
-          practice.checklist_progress.blocked_dates.includes(watDateStr)) {
-        return NextResponse.json({ error: 'This provider is unavailable on the selected date.' }, { status: 400 });
+    // Immediate links generated directly by the doctor bypass standard slot windows & overlap checks
+    if (!isImmediateLink) {
+      // Validate selected slot falls inside provider's configured available hours (WAT)
+      const availability = practice.checklist_progress?.availability;
+      if (!Array.isArray(availability) || !practice.checklist_progress?.availability_set) {
+        return NextResponse.json({ error: 'This provider has not configured availability.' }, { status: 400 });
       }
-      const dayName = getWatDayName(watDateStr);
-      const windows = availability.filter(
-        (d: any) => d?.enabled && String(d?.day || '').toLowerCase() === dayName.toLowerCase()
+      {
+        const watDateStr = getWatDateString(bookingDate);
+        if (Array.isArray(practice.checklist_progress?.blocked_dates) &&
+            practice.checklist_progress.blocked_dates.includes(watDateStr)) {
+          return NextResponse.json({ error: 'This provider is unavailable on the selected date.' }, { status: 400 });
+        }
+        const dayName = getWatDayName(watDateStr);
+        const windows = availability.filter(
+          (d: any) => d?.enabled && String(d?.day || '').toLowerCase() === dayName.toLowerCase()
+        );
+        if (!windows.length) {
+          return NextResponse.json(
+            { error: `This provider is not available on ${dayName}s. Please pick an available day.` },
+            { status: 400 }
+          );
+        }
+        const watTimeDate = new Date(bookingDate.getTime() + 60 * 60 * 1000);
+        const slotStartMin = watTimeDate.getUTCHours() * 60 + watTimeDate.getUTCMinutes();
+        const fitsWindow = windows.some((window: any) => fitsAvailabilityPeriod(slotStartMin, durationMinutes, window));
+        if (!fitsWindow || bookingDate.getUTCSeconds() !== 0 || bookingDate.getUTCMilliseconds() !== 0) {
+          return NextResponse.json(
+            { error: `Please select an available time slot on ${dayName}.` },
+            { status: 400 }
+          );
+        }
+      }
+
+      // Prevent double-booking overlapping slots for this provider
+      const rangeStartIso = new Date(bookingDate.getTime() - 4 * 60 * 60 * 1000).toISOString();
+      const rangeEndIso = new Date(bookingDate.getTime() + (durationMinutes + 60) * 60 * 1000).toISOString();
+      const { data: nearbyApts, error: nearbyErr } = await (supabaseAdmin as any)
+        .from('appointments')
+        .select('id, date, status, payment_status, duration, service_id, created_at')
+        .eq('doctor_id', provider_id)
+        .gte('date', rangeStartIso)
+        .lte('date', rangeEndIso);
+
+      if (nearbyErr) {
+        console.error('[bookings] Failed to check slot overlap:', nearbyErr);
+        return NextResponse.json({ error: 'Unable to verify slot availability' }, { status: 503 });
+      }
+
+      const nearbySvcIds = Array.from(
+        new Set<string>((nearbyApts || []).map((a: any) => String(a.service_id || '')).filter(Boolean))
       );
-      if (!windows.length) {
-        return NextResponse.json(
-          { error: `This provider is not available on ${dayName}s. Please pick an available day.` },
-          { status: 400 }
-        );
+      const serviceDurations: Record<string, number> = { [service.id]: durationMinutes };
+      const missingSvcIds = nearbySvcIds.filter((id) => !(id in serviceDurations));
+      if (missingSvcIds.length > 0) {
+        const { data: svcs } = await (supabaseAdmin as any)
+          .from('provider_services')
+          .select('id, duration_minutes')
+          .in('id', missingSvcIds);
+        (svcs || []).forEach((s: any) => {
+          if (s.id && Number(s.duration_minutes) > 0) serviceDurations[s.id] = Number(s.duration_minutes);
+        });
       }
-      const watTimeDate = new Date(bookingDate.getTime() + 60 * 60 * 1000);
-      const slotStartMin = watTimeDate.getUTCHours() * 60 + watTimeDate.getUTCMinutes();
-      const fitsWindow = windows.some((window: any) => fitsAvailabilityPeriod(slotStartMin, durationMinutes, window));
-      if (!fitsWindow || bookingDate.getUTCSeconds() !== 0 || bookingDate.getUTCMilliseconds() !== 0) {
-        return NextResponse.json(
-          { error: `Please select an available time slot on ${dayName}.` },
-          { status: 400 }
-        );
-      }
-    }
 
-    // Prevent double-booking overlapping slots for this provider
-    const rangeStartIso = new Date(bookingDate.getTime() - 4 * 60 * 60 * 1000).toISOString();
-    const rangeEndIso = new Date(bookingDate.getTime() + (durationMinutes + 60) * 60 * 1000).toISOString();
-    const { data: nearbyApts, error: nearbyErr } = await (supabaseAdmin as any)
-      .from('appointments')
-      .select('id, date, status, payment_status, duration, service_id, created_at')
-      .eq('doctor_id', provider_id)
-      .gte('date', rangeStartIso)
-      .lte('date', rangeEndIso);
-
-    if (nearbyErr) {
-      console.error('[bookings] Failed to check slot overlap:', nearbyErr);
-      return NextResponse.json({ error: 'Unable to verify slot availability' }, { status: 503 });
-    }
-
-    const nearbySvcIds = Array.from(
-      new Set<string>((nearbyApts || []).map((a: any) => String(a.service_id || '')).filter(Boolean))
-    );
-    const serviceDurations: Record<string, number> = { [service.id]: durationMinutes };
-    const missingSvcIds = nearbySvcIds.filter((id) => !(id in serviceDurations));
-    if (missingSvcIds.length > 0) {
-      const { data: svcs } = await (supabaseAdmin as any)
-        .from('provider_services')
-        .select('id, duration_minutes')
-        .in('id', missingSvcIds);
-      (svcs || []).forEach((s: any) => {
-        if (s.id && Number(s.duration_minutes) > 0) serviceDurations[s.id] = Number(s.duration_minutes);
+      const newStartMs = bookingDate.getTime();
+      const newEndMs = newStartMs + durationMinutes * 60 * 1000;
+      const conflict = (nearbyApts || []).some((a: any) => {
+        if (!isBlockingAppointment(a, nowMs)) return false;
+        const parsed = parseAppointmentDate(a.date);
+        if (!parsed) return false;
+        const existingDur = resolveAppointmentDurationMinutes(a, serviceDurations, 30);
+        const existingStartMs = parsed.getTime();
+        const existingEndMs = existingStartMs + existingDur * 60 * 1000;
+        return newStartMs < existingEndMs && newEndMs > existingStartMs;
       });
-    }
 
-    const newStartMs = bookingDate.getTime();
-    const newEndMs = newStartMs + durationMinutes * 60 * 1000;
-    const conflict = (nearbyApts || []).some((a: any) => {
-      if (!isBlockingAppointment(a, nowMs)) return false;
-      const parsed = parseAppointmentDate(a.date);
-      if (!parsed) return false;
-      const existingDur = resolveAppointmentDurationMinutes(a, serviceDurations, 30);
-      const existingStartMs = parsed.getTime();
-      const existingEndMs = existingStartMs + existingDur * 60 * 1000;
-      return newStartMs < existingEndMs && newEndMs > existingStartMs;
-    });
-
-    if (conflict) {
-      return NextResponse.json(
-        { error: 'That time slot has just been booked. Please pick another available slot.' },
-        { status: 409 }
-      );
+      if (conflict) {
+        return NextResponse.json(
+          { error: 'That time slot has just been booked. Please pick another available slot.' },
+          { status: 409 }
+        );
+      }
     }
 
     const commissionRate = practice.custom_commission_rate
@@ -175,17 +204,8 @@ export async function POST(req: NextRequest) {
     const platformCommission = Math.round(agreedPrice * commissionRate * 100) / 100;
     const providerEarnings = Math.round((agreedPrice - platformCommission) * 100) / 100;
 
-    let consultationLinkId: string | null = null;
-    const bookingSource = link_token ? 'provider_link' : 'marketplace';
-
-    if (link_token) {
-      const { data: link } = await (supabase as any)
-        .from('consultation_links')
-        .select('id, status')
-        .eq('token', link_token)
-        .maybeSingle();
-      if (link) consultationLinkId = link.id;
-    }
+    const consultationLinkId: string | null = consultationLink?.id || null;
+    const bookingSource = consultationLinkId ? 'provider_link' : 'marketplace';
 
     const dbClient = createClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { supabaseAdmin, supabase } from '@/lib/supabase';
 import { broadcastNewConsultation, notifyAppointmentConfirmed } from '@/lib/notifications';
-import { ensureConsultationRowForAppointment } from '@/lib/consultation-helpers';
+import { ensureConsultationRowForAppointment, resolveAppointmentDurationMinutes } from '@/lib/consultation-helpers';
 
 function verifySignature(rawBody: string, signature: string | null, secret: string): boolean {
     if (!signature || !secret) return false;
@@ -137,24 +137,47 @@ export async function POST(req: Request) {
                 return NextResponse.json({ status: 'underpaid' }, { status: 400 });
             }
 
-            let durationMinutes = Number(rawMeta.duration_minutes || appointment.duration_minutes || 0);
-            if (!durationMinutes && appointment.service_id) {
+            let serviceDurations: Record<string, number> | undefined;
+            if (appointment.service_id) {
                 const { data: svc } = await (supabaseAdmin as any)
                     .from('provider_services')
-                    .select('duration_minutes')
+                    .select('id, duration_minutes')
                     .eq('id', appointment.service_id)
                     .maybeSingle();
-                durationMinutes = Number(svc?.duration_minutes || 0);
+                if (svc?.id && Number(svc.duration_minutes) > 0) {
+                    serviceDurations = { [svc.id]: Number(svc.duration_minutes) };
+                }
             }
-            if (!durationMinutes || durationMinutes <= 0) durationMinutes = 20;
+            const metaDuration = Number(rawMeta.duration_minutes || 0);
+            const durationMinutes =
+                metaDuration > 0
+                    ? metaDuration
+                    : resolveAppointmentDurationMinutes(appointment, serviceDurations, 20);
+
+            let isImmediateLink = false;
+            if (appointment.consultation_link_id) {
+                const { data: linkRow } = await (supabaseAdmin as any)
+                    .from('consultation_links')
+                    .select('id, is_immediate')
+                    .eq('id', appointment.consultation_link_id)
+                    .maybeSingle();
+                isImmediateLink = Boolean(linkRow?.is_immediate);
+            }
+
+            const nowIso = new Date().toISOString();
+            const rawTypeLower = (appointment.type || 'video').toLowerCase();
+            const aptUpdatePayload: Record<string, any> = {
+                status: isImmediateLink ? 'ACTIVE' : 'confirmed',
+                payment_status: 'paid',
+                updated_at: nowIso,
+            };
+            if (isImmediateLink) {
+                aptUpdatePayload.date = nowIso;
+            }
 
             await (supabaseAdmin as any)
                 .from('appointments')
-                .update({
-                    status: 'confirmed',
-                    payment_status: 'paid',
-                    updated_at: new Date().toISOString(),
-                })
+                .update(aptUpdatePayload)
                 .eq('id', appointment_id);
 
             if (appointment.consultation_link_id) {
@@ -168,7 +191,11 @@ export async function POST(req: Request) {
                     .eq('id', appointment.consultation_link_id);
             }
 
-            await ensureConsultationRowForAppointment(appointment, durationMinutes, 'active');
+            await ensureConsultationRowForAppointment(
+                isImmediateLink ? { ...appointment, date: nowIso } : appointment,
+                durationMinutes,
+                isImmediateLink && rawTypeLower === 'chat' ? 'in-progress' : 'active'
+            );
 
             await supabaseAdmin.from('wallet_transactions').insert({
                 user_id,
