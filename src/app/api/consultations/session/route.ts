@@ -153,6 +153,13 @@ export async function GET(req: NextRequest) {
       };
     }
 
+    if (appointment?.consultation_link_id && activeConsultation) {
+      activeConsultation = {
+        ...activeConsultation,
+        channel_name: activeConsultation.channel_name || `medlud-link-${appointment.consultation_link_id}`,
+      };
+    }
+
     return NextResponse.json({
       exists: true,
       paymentRequired: false,

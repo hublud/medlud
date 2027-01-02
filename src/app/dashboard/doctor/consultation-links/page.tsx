@@ -182,7 +182,9 @@ export default function DoctorConsultationLinksPage() {
           links.map((lnk) => {
             const url = getUrl(lnk.token);
             const isPaid = lnk.payment_status === 'paid' && Boolean(lnk.appointment_id);
-            const isWaitingImmediate = lnk.is_immediate && !isPaid && lnk.status === 'active';
+            const isExpired = lnk.expires_at ? new Date(lnk.expires_at).getTime() <= Date.now() : false;
+            const isActiveLink = lnk.status === 'active' && !isExpired;
+            const isWaitingImmediate = lnk.is_immediate && !isPaid && isActiveLink;
             return (
               <div key={lnk.id} className="bg-white rounded-2xl border border-border p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="min-w-0">
@@ -226,13 +228,19 @@ export default function DoctorConsultationLinksPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {isPaid && (
+                  {isPaid ? (
                     <Link href={`/dashboard/telemedicine/session/${lnk.appointment_id}`}>
                       <Button size="sm" variant="primary" className="inline-flex items-center gap-1.5">
                         <Video size={14} /> {lnk.is_immediate ? 'Join Live Session' : 'Open Session'}
                       </Button>
                     </Link>
-                  )}
+                  ) : isActiveLink ? (
+                    <Link href={`/dashboard/telemedicine/link/${lnk.id}`}>
+                      <Button size="sm" variant="primary" className="inline-flex items-center gap-1.5">
+                        <Video size={14} /> Start Session
+                      </Button>
+                    </Link>
+                  ) : null}
                   <Button size="sm" variant="outline" onClick={() => copyLink(lnk.id, lnk.token)}>
                     {copiedId === lnk.id ? <Check size={14} className="mr-1 text-primary" /> : <Copy size={14} className="mr-1" />}
                     {copiedId === lnk.id ? 'Copied' : 'Copy'}

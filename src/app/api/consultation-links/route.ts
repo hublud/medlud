@@ -8,6 +8,21 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const providerId = searchParams.get('providerId');
     const token = searchParams.get('token');
+    const linkId = searchParams.get('id');
+
+    if (linkId) {
+      const { data: link, error } = await (supabaseAdmin as any)
+        .from('consultation_links')
+        .select('*')
+        .eq('id', linkId)
+        .maybeSingle();
+
+      if (error || !link) {
+        return NextResponse.json({ error: 'Consultation link not found' }, { status: 404 });
+      }
+
+      return NextResponse.json({ link });
+    }
 
     if (token) {
       const { data: link, error } = await (supabaseAdmin as any)

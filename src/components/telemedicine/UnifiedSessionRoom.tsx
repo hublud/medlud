@@ -95,7 +95,11 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
     const initiateAgora = useCallback(async (cons: any) => {
         try {
             setAgoraError(null);
-            const channelName = cons.channel_name || `medlud-session-${cons.id}`;
+            const channelName =
+      cons.channel_name ||
+      (appointmentInfo?.consultation_link_id
+        ? `medlud-link-${appointmentInfo.consultation_link_id}`
+        : `medlud-session-${cons.id}`);
             const randomUid = Math.floor(Math.random() * 1000000);
 
             const response = await fetch('/api/agora-token', {
