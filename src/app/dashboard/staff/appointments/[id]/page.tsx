@@ -51,6 +51,8 @@ export default function CaseReviewPage() {
     const [isAiLoading, setIsAiLoading] = useState(false);
 
     const [pendingResults, setPendingResults] = useState<any[]>([]);
+    const [allUploadedResults, setAllUploadedResults] = useState<any[]>([]);
+    const [copilotRecord, setCopilotRecord] = useState<any>(null);
     const [selectedResult, setSelectedResult] = useState<any>(null);
     const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
 
@@ -58,7 +60,7 @@ export default function CaseReviewPage() {
         if (params.id) {
             fetchCaseDetails(params.id as string);
 
-            // Subscribe to new messages & live telemedicine_calls transcript updates
+            // Subscribe to new messages, live call transcripts, uploaded results & AI copilot updates
             const channel = supabase
                 .channel(`appointment_chat:${params.id}`)
                 .on(
@@ -81,6 +83,22 @@ export default function CaseReviewPage() {
                         if (payload.new) {
                             setTelemedicineCall(payload.new);
                         }
+                    }
+                )
+                .on(
+                    'postgres_changes',
+                    { event: '*', schema: 'public', table: 'ai_clinical_copilot_records', filter: `appointment_id=eq.${params.id}` },
+                    (payload) => {
+                        if (payload.new) {
+                            setCopilotRecord(payload.new);
+                        }
+                    }
+                )
+                .on(
+                    'postgres_changes',
+                    { event: '*', schema: 'public', table: 'uploaded_medical_results' },
+                    () => {
+                        fetchPendingResults();
                     }
                 )
                 .subscribe();
@@ -118,9 +136,11 @@ export default function CaseReviewPage() {
                 referral_request:referral_requests(request_type, clinical_notes)
             `)
             .eq('patient_id', appointment.user_id)
-            .eq('status', 'pending_review');
-        
-        setPendingResults(data || []);
+            .order('created_at', { ascending: false });
+
+        const rows = data || [];
+        setAllUploadedResults(rows);
+        setPendingResults(rows.filter((r: any) => r.status === 'pending_review'));
     };
 
     const handleGetAiFollowUpRecommendations = async () => {
@@ -226,6 +246,15 @@ export default function CaseReviewPage() {
                 if (!isSilent && !aptData.doctor_response && (callData.provider_notes || callData.diagnosis_notes)) {
                     setDoctorNotes(callData.provider_notes || callData.diagnosis_notes);
                 }
+            }
+
+            const { data: copilotData } = await (supabase as any)
+                .from('ai_clinical_copilot_records')
+                .select('*')
+                .eq('appointment_id', id)
+                .maybeSingle();
+            if (copilotData) {
+                setCopilotRecord(copilotData);
             }
 
             // Fetch Messages
@@ -586,13 +615,91 @@ export default function CaseReviewPage() {
                         ) : (
                             <DoctorChat messages={chatMessages} onSendMessage={handleSendMessage} />
                         )}
+
+                        {/* Uploaded Patient Care Results & AI Findings */}
+                        {allUploadedResults.length > 0 && (
+                            <div className="bg-white p-6 rounded-xl border border-gray-100 shadow-sm space-y-4">
+                                <div className="flex items-center justify-between">
+                                    <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
+                                        <FileText size={18} className="text-emerald-600" />
+                                        Uploaded Care Results ({allUploadedResults.length})
+                                    </h3>
+                                </div>
+                                <div className="space-y-3">
+                                    {allUploadedResults.map((res: any) => {
+                                        const aiEntry = Array.isArray(copilotRecord?.structured_summary?.uploaded_results)
+                                            ? copilotRecord.structured_summary.uploaded_results.find(
+                                                  (u: any) => u.result_id === res.id || u.file_name === res.file_name
+                                              )
+                                            : null;
+                                        return (
+                                            <div key={res.id} className="p-4 rounded-xl bg-gray-50 border border-gray-200/80 space-y-2.5">
+                                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                                    <div className="flex items-center gap-2">
+                                                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-indigo-100 text-indigo-800">
+                                                            {String(res.result_type || 'result').replace(/_/g, ' ')}
+                                                        </span>
+                                                        <span
+                                                            className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                                                                res.status === 'reviewed'
+                                                                    ? 'bg-emerald-100 text-emerald-800'
+                                                                    : 'bg-amber-100 text-amber-800'
+                                                            }`}
+                                                        >
+                                                            {res.status === 'reviewed' ? 'Reviewed' : 'Pending Review'}
+                                                        </span>
+                                                    </div>
+                                                    <div className="flex items-center gap-2">
+                                                        <a
+                                                            href={res.file_url}
+                                                            target="_blank"
+                                                            rel="noreferrer"
+                                                            className="text-xs font-semibold text-emerald-700 hover:underline"
+                                                        >
+                                                            Open File
+                                                        </a>
+                                                        <Button
+                                                            size="sm"
+                                                            variant="outline"
+                                                            className="h-7 text-xs font-bold"
+                                                            onClick={() => {
+                                                                setSelectedResult(res);
+                                                                setIsReviewModalOpen(true);
+                                                            }}
+                                                        >
+                                                            {res.status === 'reviewed' ? 'View Review' : 'Review Document'}
+                                                        </Button>
+                                                    </div>
+                                                </div>
+                                                <p className="text-xs font-semibold text-gray-800 truncate">
+                                                    {res.file_name || 'Uploaded Medical Result'}
+                                                </p>
+                                                {aiEntry?.summary && (
+                                                    <div className="p-3 rounded-lg bg-indigo-50/70 border border-indigo-100 text-xs text-indigo-950 space-y-1">
+                                                        <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 flex items-center gap-1">
+                                                            <Sparkles size={11} /> AI Result Summary
+                                                        </p>
+                                                        <p className="leading-relaxed">{aiEntry.summary}</p>
+                                                    </div>
+                                                )}
+                                                {res.doctor_review_notes && (
+                                                    <p className="text-xs text-emerald-900 bg-emerald-50 border border-emerald-100 p-2.5 rounded-lg">
+                                                        <strong>Doctor Review:</strong> {res.doctor_review_notes}
+                                                    </p>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        )}
                     </div>
 
                     {/* Right Column: AI Analysis & Tools */}
                     <div className="space-y-6">
                         {/* AI Summary */}
                         <AISummaryCard
-                            consultationText={`${appointment.description || appointment.symptoms || ''} ${telemedicineCall?.transcript || ''} ${chatMessages.map(m => m.content).join(' ')}`}
+                            consultationText={`${appointment.description || appointment.symptoms || ''} ${telemedicineCall?.transcript || ''} ${copilotRecord?.transcript || ''} ${chatMessages.map(m => m.content).join(' ')}`}
                         />
 
                         {/* Clinical Actions */}

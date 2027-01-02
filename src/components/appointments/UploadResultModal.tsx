@@ -19,6 +19,7 @@ interface UploadResultModalProps {
     patientId: string;
     appointmentId?: string;
     callId?: string;
+    initialReferralId?: string;
     onSuccess: () => void;
 }
 
@@ -40,6 +41,7 @@ export const UploadResultModal: React.FC<UploadResultModalProps> = ({
     patientId,
     appointmentId,
     callId,
+    initialReferralId,
     onSuccess
 }) => {
     const [referrals, setReferrals] = useState<ReferralRequest[]>([]);
@@ -62,9 +64,12 @@ export const UploadResultModal: React.FC<UploadResultModalProps> = ({
 
     useEffect(() => {
         if (isOpen) {
+            if (initialReferralId) {
+                setReferralId(initialReferralId);
+            }
             fetchActiveReferrals();
         }
-    }, [isOpen]);
+    }, [isOpen, initialReferralId]);
 
     const fetchActiveReferrals = async () => {
         setLoadingReferrals(true);
@@ -79,7 +84,9 @@ export const UploadResultModal: React.FC<UploadResultModalProps> = ({
                 .eq('status', 'pending');
 
             setReferrals(data || []);
-            if (data && data.length > 0) {
+            if (initialReferralId) {
+                setReferralId(initialReferralId);
+            } else if (data && data.length > 0) {
                 setReferralId(data[0].id);
             }
         } catch (err) {
@@ -103,9 +110,9 @@ export const UploadResultModal: React.FC<UploadResultModalProps> = ({
         e.preventDefault();
         if (!file) return alert('Please choose a file to upload.');
 
-        // External visit validation
+        // External visit validation (only require facility details if not linked to an appointment)
         const isExternalOrNone = referralId === 'NONE' || referrals.find(r => r.id === referralId)?.is_external;
-        if (isExternalOrNone && referralId === 'NONE' && (!extFacilityName || !extFacilityAddress)) {
+        if (!appointmentId && isExternalOrNone && referralId === 'NONE' && (!extFacilityName || !extFacilityAddress)) {
             return alert('Please enter the external clinic name and address.');
         }
 
@@ -139,14 +146,14 @@ export const UploadResultModal: React.FC<UploadResultModalProps> = ({
 
             // 2. If it's a manual external visit (not linked, or linked to external referral), insert to patient_external_visits
             let linkedReferralId = referralId === 'NONE' ? null : referralId;
-            if (isExternalOrNone) {
+            if (isExternalOrNone && (referralId !== 'NONE' || extFacilityName.trim())) {
                 const { error: visitError } = await (supabase as any)
                     .from('patient_external_visits')
                     .insert([{
                         referral_request_id: linkedReferralId,
                         patient_id: patientId,
-                        facility_name: referralId === 'NONE' ? extFacilityName : (referrals.find(r => r.id === referralId)?.external_facility_name || 'External Center'),
-                        address: referralId === 'NONE' ? extFacilityAddress : (referrals.find(r => r.id === referralId)?.external_facility_address || 'External Location'),
+                        facility_name: referralId === 'NONE' ? extFacilityName.trim() : (referrals.find(r => r.id === referralId)?.external_facility_name || 'External Center'),
+                        address: referralId === 'NONE' ? (extFacilityAddress.trim() || 'Independent Location') : (referrals.find(r => r.id === referralId)?.external_facility_address || 'External Location'),
                         visit_date: visitDate,
                         notes: notes
                     }]);
@@ -226,6 +233,31 @@ export const UploadResultModal: React.FC<UploadResultModalProps> = ({
                         sender_id: patientId,
                         content: chatMessageText
                     }]);
+            }
+
+            // 7. Let AI analyze the uploaded result & update the case knowledge base
+            try {
+                const { data: { session } } = await supabase.auth.getSession();
+                await fetch('/api/ai/analyze-result', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+                    },
+                    body: JSON.stringify({
+                        resultId: insertedResult.id,
+                        appointmentId: appointmentId || null,
+                        patientId,
+                        fileUrl: uploadedFileUrl,
+                        fileName,
+                        mimeType: file.type,
+                        resultType,
+                        patientNotes: notes,
+                        referralNotes: (selectedRef as any)?.clinical_notes || '',
+                    }),
+                });
+            } catch (aiErr) {
+                console.warn('AI result analysis skipped:', aiErr);
             }
 
             alert('Medical result uploaded successfully! Your doctor has been notified.');
@@ -319,7 +351,7 @@ export const UploadResultModal: React.FC<UploadResultModalProps> = ({
                                         <label className="text-[10px] font-bold text-slate-500 uppercase">Facility/Clinic Name *</label>
                                         <input
                                             type="text"
-                                            required={referralId === 'NONE'}
+                                            required={!appointmentId && referralId === 'NONE'}
                                             value={extFacilityName}
                                             onChange={e => setExtFacilityName(e.target.value)}
                                             placeholder="e.g. Kaduna General Clinic"
@@ -327,10 +359,10 @@ export const UploadResultModal: React.FC<UploadResultModalProps> = ({
                                         />
                                     </div>
                                     <div className="space-y-1">
-                                        <label className="text-[10px] font-bold text-slate-500 uppercase">Facility Address *</label>
+                                        <label className="text-[10px] font-bold text-slate-500 uppercase">Facility Address {!appointmentId ? '*' : '(Optional)'}</label>
                                         <input
                                             type="text"
-                                            required={referralId === 'NONE'}
+                                            required={!appointmentId && referralId === 'NONE'}
                                             value={extFacilityAddress}
                                             onChange={e => setExtFacilityAddress(e.target.value)}
                                             placeholder="e.g. Kakuri road, Kaduna"

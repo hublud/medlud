@@ -282,6 +282,7 @@ const getExpirationStatus = () => {
     const [uploadedResults, setUploadedResults] = useState<any[]>([]);
     const [callSummary, setCallSummary] = useState<any>(null);
     const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
+    const [selectedReferralId, setSelectedReferralId] = useState<string | undefined>(undefined);
 
     const fetchCallSummary = async (aptId: string) => {
         try {
@@ -312,9 +313,12 @@ const getExpirationStatus = () => {
                         facility:facilities(name)
                     )
                 `)
-                .eq('patient_id', user.id);
+                .eq('patient_id', user.id)
+                .order('created_at', { ascending: false });
 
-            const filtered = (data || []).filter((r: any) => r.referral_request?.appointment_id === aptId);
+            const filtered = (data || []).filter(
+                (r: any) => !r.referral_request_id || r.referral_request?.appointment_id === aptId
+            );
             setUploadedResults(filtered);
         } catch (err) {
             console.error('Error fetching uploaded medical results:', err);
@@ -876,10 +880,21 @@ const getExpirationStatus = () => {
                                             <div>
                                                 <h3 className="text-sm font-bold text-text-primary">Lab Requests &amp; Referrals</h3>
                                                 <p className="text-xs text-text-secondary">
-                                                    No lab tests or referrals requested yet.
+                                                    No lab tests or referrals requested yet. You can still upload a test or scan result for your doctor.
                                                 </p>
                                             </div>
                                         </div>
+                                        <Button
+                                            size="sm"
+                                            variant="outline"
+                                            className="shrink-0 text-xs font-bold"
+                                            onClick={() => {
+                                                setSelectedReferralId('NONE');
+                                                setIsUploadModalOpen(true);
+                                            }}
+                                        >
+                                            Upload Result
+                                        </Button>
                                     </div>
                                 )}
                             </div>
@@ -1018,7 +1033,10 @@ const getExpirationStatus = () => {
                                             <Button
                                                 size="sm"
                                                 className="w-full bg-primary hover:bg-primary-hover text-white text-xs font-bold h-8 mt-1.5"
-                                                onClick={() => setIsUploadModalOpen(true)}
+                                                onClick={() => {
+                                                    setSelectedReferralId(ref.id);
+                                                    setIsUploadModalOpen(true);
+                                                }}
                                             >
                                                 Upload Results
                                             </Button>
@@ -1117,11 +1135,16 @@ const getExpirationStatus = () => {
             {/* Results Upload Modal */}
             <UploadResultModal
                 isOpen={isUploadModalOpen}
-                onClose={() => setIsUploadModalOpen(false)}
+                onClose={() => {
+                    setIsUploadModalOpen(false);
+                    setSelectedReferralId(undefined);
+                }}
                 patientId={userRef.current || ''}
                 appointmentId={appointment.id}
+                initialReferralId={selectedReferralId}
                 onSuccess={() => {
                     fetchReferrals(appointment.id);
+                    fetchUploadedResults(appointment.id);
                     fetchAppointmentDetails(appointment.id);
                 }}
             />

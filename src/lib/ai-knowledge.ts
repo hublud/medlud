@@ -40,7 +40,7 @@ export async function getPatientTranscriptKnowledge(
   const excludeId = options.excludeAppointmentId || null;
 
   try {
-    const [{ data: calls }, { data: copilotRecords }] = await Promise.all([
+    const [{ data: calls }, { data: copilotRecords }, { data: uploadedResults }] = await Promise.all([
       (supabaseAdmin as any)
         .from('telemedicine_calls')
         .select('id, call_type, transcript, ai_summary, provider_notes, diagnosis_notes, duration, status, updated_at, created_at')
@@ -53,6 +53,12 @@ export async function getPatientTranscriptKnowledge(
         .eq('patient_id', patientId)
         .order('updated_at', { ascending: false })
         .limit(maxCalls),
+      (supabaseAdmin as any)
+        .from('uploaded_medical_results')
+        .select('id, result_type, file_name, doctor_review_notes, status, created_at, referral_request:referral_requests(appointment_id, request_type, clinical_notes)')
+        .eq('patient_id', patientId)
+        .order('created_at', { ascending: false })
+        .limit(5),
     ]);
 
     const filteredCalls = (Array.isArray(calls) ? calls : [])
@@ -78,7 +84,7 @@ export async function getPatientTranscriptKnowledge(
       }
     }
 
-    if (filteredCalls.length === 0 && filteredCopilot.length === 0) {
+    if (filteredCalls.length === 0 && filteredCopilot.length === 0 && (!uploadedResults || uploadedResults.length === 0)) {
       return '';
     }
 
@@ -142,6 +148,34 @@ export async function getPatientTranscriptKnowledge(
       if (usedChars + block.length > maxChars && sections.length > 0) break;
       sections.push(block);
       usedChars += block.length;
+    }
+
+    // Include AI-analyzed uploaded care/lab results & doctor reviews
+    const resultInsights: string[] = [];
+    for (const rec of filteredCopilot) {
+      const list = rec?.structured_summary?.uploaded_results;
+      if (Array.isArray(list)) {
+        for (const item of list) {
+          if (item?.summary) {
+            resultInsights.push(
+              `- Uploaded ${String(item.result_type || 'result').replace(/_/g, ' ')} (${item.file_name || 'Document'}): ${item.summary}${
+                item.clinical_insight ? ` | Insight: ${item.clinical_insight}` : ''
+              }`
+            );
+          }
+        }
+      }
+    }
+    for (const res of Array.isArray(uploadedResults) ? uploadedResults : []) {
+      if (res?.doctor_review_notes) {
+        resultInsights.push(
+          `- Reviewed ${String(res.result_type || 'result').replace(/_/g, ' ')} (${res.file_name || 'Document'}): Doctor review: ${res.doctor_review_notes}`
+        );
+      }
+    }
+
+    if (resultInsights.length > 0 && usedChars < maxChars) {
+      sections.push('UPLOADED CARE / LAB / SCAN RESULTS:\n' + resultInsights.slice(0, 6).join('\n'));
     }
 
     if (sections.length === 0) return '';

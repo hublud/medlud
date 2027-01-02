@@ -103,6 +103,7 @@ export const FacilityReferralFlow: React.FC<FacilityReferralFlowProps> = ({
     const [searchTerm, setSearchTerm] = useState('');
     const [selectedFacilityId, setSelectedFacilityId] = useState<string | null>(null);
     const [clinicalNotes, setClinicalNotes] = useState('');
+    const [referralFeedback, setReferralFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
     // External facility fallback
     const [useExternal, setUseExternal] = useState(true);
@@ -257,6 +258,7 @@ export const FacilityReferralFlow: React.FC<FacilityReferralFlowProps> = ({
         }
 
         setSubmitting(true);
+        setReferralFeedback(null);
         try {
             const selectedFac = facilities.find(f => f.id === selectedFacilityId);
 
@@ -335,13 +337,42 @@ export const FacilityReferralFlow: React.FC<FacilityReferralFlowProps> = ({
                     }]);
             }
 
-            alert('Referral created successfully! The patient has been notified.');
+            // 4. Send automatic email notification to patient with request type, notes & upload instructions
+            let emailSent = false;
+            try {
+                const { data: { session } } = await supabase.auth.getSession();
+                const notifyRes = await fetch('/api/referrals/notify', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+                    },
+                    body: JSON.stringify({
+                        referralId: refReq.id,
+                        appointmentId: appointmentId || null,
+                    }),
+                });
+                const notifyData = await notifyRes.json().catch(() => ({}));
+                emailSent = Boolean(notifyRes.ok && notifyData?.emailSent);
+            } catch (notifyErr) {
+                console.warn('Referral email notification skipped:', notifyErr);
+            }
+
+            setReferralFeedback({
+                type: 'success',
+                text: emailSent
+                    ? 'Care request issued! The patient has been notified by email with instructions to upload their results.'
+                    : 'Care request issued and posted to the patient’s consultation.',
+            });
             setClinicalNotes('');
             if (onSuccess) onSuccess();
 
         } catch (err: any) {
             console.error('Error creating referral:', err);
-            alert(`Failed to create referral: ${err.message}`);
+            setReferralFeedback({
+                type: 'error',
+                text: `Failed to create referral: ${err.message}`,
+            });
         } finally {
             setSubmitting(false);
         }
@@ -526,6 +557,18 @@ export const FacilityReferralFlow: React.FC<FacilityReferralFlowProps> = ({
                     className="w-full border border-slate-200 rounded-xl p-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
                 />
             </div>
+
+            {referralFeedback && (
+                <div
+                    className={`p-3 rounded-xl text-xs font-medium border ${
+                        referralFeedback.type === 'success'
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                            : 'bg-red-50 border-red-200 text-red-700'
+                    }`}
+                >
+                    {referralFeedback.text}
+                </div>
+            )}
 
             <Button
                 type="button"
