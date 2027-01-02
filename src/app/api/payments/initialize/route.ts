@@ -3,27 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { getAuthenticatedUser } from '@/lib/auth-server';
 
-function isAllowedOrigin(origin: string, fallbackAppUrl?: string): boolean {
-    try {
-        const host = new URL(origin).hostname.toLowerCase();
-        if (
-            host === 'localhost' ||
-            host === '127.0.0.1' ||
-            host === 'medlud.com' ||
-            host.endsWith('.medlud.com') ||
-            host.endsWith('.vercel.app')
-        ) {
-            return true;
-        }
-        if (fallbackAppUrl) {
-            const fallbackHost = new URL(fallbackAppUrl).hostname.toLowerCase();
-            if (host === fallbackHost) return true;
-        }
-    } catch {
-        return false;
-    }
-    return false;
-}
+import { resolveRequestAppUrl } from '@/lib/paystack-verify';
 
 function getSafeRedirectUrl(appUrl: string, redirectPath?: string | null, fallback = '/dashboard/wallet?payment=success') {
     if (redirectPath && redirectPath.startsWith('/') && !redirectPath.startsWith('//')) {
@@ -57,17 +37,7 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: 'Paystack payment gateway not configured' }, { status: 500 });
         }
 
-        const reqOrigin =
-            req.headers.get('origin') ||
-            (req.headers.get('x-forwarded-host')
-                ? `${req.headers.get('x-forwarded-proto') || 'https'}://${req.headers.get('x-forwarded-host')}`
-                : null);
-        const envAppUrl = process.env.NEXT_PUBLIC_APP_URL;
-        const appUrl = (
-            reqOrigin && isAllowedOrigin(reqOrigin, envAppUrl)
-                ? reqOrigin
-                : envAppUrl || 'http://localhost:3000'
-        ).replace(/\/$/, '');
+        const appUrl = resolveRequestAppUrl(req);
         let finalAmount = Number(amount);
         let finalEmail = email || auth.user?.email || '';
         let finalUserId = auth.user?.id || metadata?.user_id || null;
@@ -139,10 +109,9 @@ export async function POST(req: Request) {
                 duration_minutes: durationMinutes,
                 purpose: 'appointment_payment',
             };
-            redirectUrl = getSafeRedirectUrl(
-                appUrl,
-                redirect_path || `/dashboard/telemedicine/session/${appointment.id}?payment=verify`
-            );
+            // Always send appointment payments through the server-side callback so verification
+            // completes before any client-side auth/login redirect can drop the reference.
+            redirectUrl = `${appUrl}/api/payments/callback?appointment_id=${encodeURIComponent(appointment.id)}`;
         } else if (finalUserId) {
             finalMeta.user_id = finalUserId;
         }

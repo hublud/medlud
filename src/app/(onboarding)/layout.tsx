@@ -29,13 +29,21 @@ export default function OnboardingLayout({
 
         // 2. If logged in, handle routing dynamically based on profile
         if (user && profile) {
-            const redirectPath = getRedirectPath(profile);
+            const rawRedirectTo =
+                typeof window !== 'undefined'
+                    ? new URLSearchParams(window.location.search).get('redirectTo')
+                    : null;
+            const safeRedirectTo =
+                rawRedirectTo && rawRedirectTo.startsWith('/') && !rawRedirectTo.startsWith('//')
+                    ? rawRedirectTo
+                    : null;
+            const redirectPath = safeRedirectTo || getRedirectPath(profile);
             const preAuthPages = ['/welcome', '/account-type', '/login', '/verify-email', '/basic-info'];
 
-            // Redirect away from pre-auth pages if logged in
+            // Redirect away from pre-auth pages if logged in (preserving redirectTo!)
             if (preAuthPages.includes(pathname)) {
                 console.log(`[OnboardingLayout] Redirecting from pre-auth page ${pathname} to: ${redirectPath}`);
-                router.push(redirectPath);
+                router.replace(redirectPath);
                 return;
             }
 
@@ -45,7 +53,7 @@ export default function OnboardingLayout({
             // Redirect if onboarding is complete but they are still on onboarding step pages
             if (profile.onboarding_completed === true && !alwaysAccessible.includes(pathname)) {
                 console.log(`[OnboardingLayout] Onboarding complete, redirecting to: ${redirectPath}`);
-                router.push(redirectPath);
+                router.replace(redirectPath);
                 return;
             }
 

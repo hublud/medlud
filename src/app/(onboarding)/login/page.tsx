@@ -89,7 +89,7 @@ function LoginForm() {
             console.log(`Redirecting to: ${targetPath}`);
 
             startTransition(() => {
-                router.push(targetPath);
+                router.replace(targetPath);
                 // Keep loading true during redirect
             });
         } catch (err: any) {

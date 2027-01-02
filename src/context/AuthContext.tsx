@@ -103,12 +103,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
                     let staffData = null;
                     try {
-                        const { data: staff } = await (supabase as any)
-                            .from('facility_staff')
-                            .select('id, role, status, facility_id')
-                            .eq('profile_id', userId)
-                            .eq('status', 'active')
-                            .maybeSingle();
+                        const { data: staff } = (await withTimeout(
+                            Promise.resolve(
+                                (supabase as any)
+                                    .from('facility_staff')
+                                    .select('id, role, status, facility_id')
+                                    .eq('profile_id', userId)
+                                    .eq('status', 'active')
+                                    .maybeSingle()
+                            ),
+                            3000,
+                            'Facility staff timeout'
+                        )) as any;
                         staffData = staff;
                     } catch (staffErr) {
                         console.warn('[Auth] Error fetching facility staff in context:', staffErr);

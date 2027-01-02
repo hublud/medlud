@@ -185,7 +185,17 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
                         urlParams.get('tx_ref');
                     const paymentFlag = urlParams.get('payment');
 
-                    if (txRef && (paymentFlag === 'verify' || urlParams.has('trxref') || urlParams.has('reference'))) {
+                    if (paymentFlag === 'confirmed') {
+                        setPaymentBanner({
+                            type: 'success',
+                            text: 'Payment confirmed! Your consultation session is booked and ready below.',
+                        });
+                        window.history.replaceState(
+                            {},
+                            '',
+                            `/dashboard/telemedicine/session/${consultationId}`
+                        );
+                    } else if (txRef && (paymentFlag === 'verify' || urlParams.has('trxref') || urlParams.has('reference'))) {
                         setVerifyingPayment(true);
                         try {
                             const verifyRes = await fetch('/api/payments/verify', {

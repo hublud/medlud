@@ -40,7 +40,7 @@ export default function DashboardLayout({
                     typeof window !== 'undefined'
                         ? `${window.location.pathname}${window.location.search}`
                         : pathname;
-                router.push(`/login?redirectTo=${encodeURIComponent(currentPath)}`);
+                router.replace(`/login?redirectTo=${encodeURIComponent(currentPath)}`);
             } else if (
                 profile?.facility_staff &&
                 !pathname.startsWith('/dashboard/staff/emr') &&
