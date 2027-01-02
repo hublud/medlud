@@ -179,7 +179,7 @@ export async function POST(req: Request) {
           <tr>
             <td style="background-color: #f8fafc; border-top: 1px solid #e2e8f0; padding: 18px 28px; font-size: 12px; color: #64748b; text-align: center;">
               &copy; ${year} Medlud. All rights reserved.<br />
-              Need help? Reply to this email or contact support at support@medlud.com.
+              Need help? Contact support@medlud.com.
             </td>
           </tr>
         </table>
@@ -202,17 +202,23 @@ If you did not request a password reset, you can safely ignore this email. Your 
 Medlud
 support@medlud.com`;
 
-        const { error: sendError } = await resend.emails.send({
+        const configuredReplyTo = process.env.RESEND_REPLY_TO?.trim();
+        const emailPayload: any = {
             from: getFromAddress(),
             to: email,
-            replyTo: process.env.RESEND_REPLY_TO || 'informhublud@gmail.com',
             subject: 'Reset your Medlud password',
             html,
             text,
             headers: {
                 'X-Entity-Ref-ID': crypto.randomUUID(),
             },
-        });
+        };
+        // Avoid cross-domain @gmail.com Reply-To headers on password reset emails (triggers Gmail phishing warnings)
+        if (configuredReplyTo && !configuredReplyTo.toLowerCase().endsWith('@gmail.com')) {
+            emailPayload.replyTo = configuredReplyTo;
+        }
+
+        const { error: sendError } = await resend.emails.send(emailPayload);
 
         if (sendError) {
             console.error('[forgot-password] Resend send failed:', sendError);

@@ -1,7 +1,8 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { PublicNavbar } from '@/components/layout/PublicNavbar';
 import { Button } from '@/components/ui/Button';
 import {
@@ -22,6 +23,23 @@ import {
 } from 'lucide-react';
 
 export default function LandingPage() {
+  const router = useRouter();
+
+  // Safety net for older Supabase recovery emails that redirect to the site root
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const hash = window.location.hash || '';
+    const search = window.location.search || '';
+    const sp = new URLSearchParams(search);
+    if (hash.includes('type=recovery') && hash.includes('access_token=')) {
+      router.replace(`/reset-password${hash}`);
+      return;
+    }
+    if (sp.get('type') === 'recovery' && (sp.get('token_hash') || sp.get('code'))) {
+      router.replace(`/reset-password${search}`);
+    }
+  }, [router]);
+
   return (
     <div className="min-h-screen bg-background text-text-primary overflow-x-hidden">
       <PublicNavbar />
