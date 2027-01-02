@@ -48,7 +48,7 @@ export default function OnboardingLayout({
             }
 
             // Pages that are always accessible regardless of onboarding status
-            const alwaysAccessible = ['/forgot-password', '/completion'];
+            const alwaysAccessible = ['/forgot-password', '/reset-password', '/completion'];
 
             // Redirect if onboarding is complete but they are still on onboarding step pages
             if (profile.onboarding_completed === true && !alwaysAccessible.includes(pathname)) {

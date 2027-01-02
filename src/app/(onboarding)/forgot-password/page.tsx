@@ -6,7 +6,6 @@ import Image from 'next/image';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { Mail, ChevronLeft, ArrowRight, CheckCircle2, AlertCircle } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
 
 export default function ForgotPasswordPage() {
     const [email, setEmail] = useState('');
@@ -22,11 +21,16 @@ export default function ForgotPasswordPage() {
         setErrorMessage('');
 
         try {
-            const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-                redirectTo: `${window.location.origin}/auth/callback`,
+            const res = await fetch('/api/auth/forgot-password', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email: email.trim() }),
             });
+            const data = await res.json().catch(() => ({}));
 
-            if (error) throw error;
+            if (!res.ok) {
+                throw new Error(data?.error || 'Failed to send reset email. Please try again.');
+            }
 
             setStatus('success');
         } catch (err: any) {

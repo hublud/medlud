@@ -44,6 +44,20 @@ function CallbackHandler() {
     useEffect(() => {
         const handleCallback = async () => {
             const code = searchParams.get('code');
+            const tokenHash = searchParams.get('token_hash');
+            const linkType = searchParams.get('type');
+
+            // Route password recovery links straight to /reset-password without burning token_hash
+            if (linkType === 'recovery') {
+                if (tokenHash) {
+                    router.replace(`/reset-password?token_hash=${encodeURIComponent(tokenHash)}&type=recovery`);
+                    return;
+                }
+                if (code) {
+                    router.replace(`/reset-password?code=${encodeURIComponent(code)}`);
+                    return;
+                }
+            }
             
             if (!code) {
                 // Check if we are already logged in (maybe the link was clicked twice)
