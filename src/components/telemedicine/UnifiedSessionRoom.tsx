@@ -380,8 +380,48 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
         setViewState('LIVE');
     }, []);
 
+    const handleAutoSaveTranscript = useCallback(
+        async ({
+            lines,
+            durationSeconds,
+            keepalive,
+        }: {
+            lines: string[];
+            durationSeconds: number;
+            keepalive?: boolean;
+        }): Promise<boolean> => {
+            if (!lines || lines.length === 0) return false;
+            try {
+                const { data: { session: authSession } } = await supabase.auth.getSession();
+                const token = authSession?.access_token;
+                if (!token) return false;
+
+                const res = await fetch('/api/consultations/transcript', {
+                    method: 'POST',
+                    keepalive: Boolean(keepalive),
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Authorization: `Bearer ${token}`,
+                    },
+                    body: JSON.stringify({
+                        id: consultationId,
+                        lines,
+                        durationSeconds: Number.isFinite(durationSeconds)
+                            ? Math.round(durationSeconds)
+                            : undefined,
+                    }),
+                });
+                return res.ok;
+            } catch (err) {
+                console.warn('Auto-save transcript failed:', err);
+                return false;
+            }
+        },
+        [consultationId]
+    );
+
     const handleEndCall = useCallback(
-        async () => {
+        async (transcript?: string, durationSeconds?: number) => {
             await agora.leave();
             setViewState('SUMMARY');
             try {
@@ -392,7 +432,11 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
                         'Content-Type': 'application/json',
                         ...(authSession?.access_token ? { Authorization: `Bearer ${authSession.access_token}` } : {}),
                     },
-                    body: JSON.stringify({ id: consultationId }),
+                    body: JSON.stringify({
+                        id: consultationId,
+                        transcript: transcript?.trim() || '',
+                        durationSeconds: Number.isFinite(durationSeconds) ? Math.round(durationSeconds!) : undefined,
+                    }),
                 });
             } catch (err) {
                 console.error('Failed to end session on server:', err);
@@ -768,6 +812,7 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
             <LiveCallScreen
                 type={(consultation.consultation_type || '').toLowerCase() === 'video' ? 'VIDEO' : 'VOICE'}
                 onEndCall={handleEndCall}
+                onAutoSaveTranscript={handleAutoSaveTranscript}
                 agora={agora}
                 maxDurationMinutes={maxDurationMinutes}
                 isProvider={isStaff}

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getOpenAI } from '@/lib/openai';
 import { supabaseAdmin } from '@/lib/supabase';
+import { getPatientTranscriptKnowledge } from '@/lib/ai-knowledge';
 
 const MATERNAL_SYSTEM_PROMPT = `
 You are a compassionate Maternal Health Assistant for MedLud, an AI-powered healthcare platform in Nigeria. 
@@ -74,9 +75,11 @@ export async function POST(req: Request) {
             }
         }
 
-        const contextPrompt = gestationalAge
+        const knowledgeContext = userId ? await getPatientTranscriptKnowledge(userId) : '';
+        const basePrompt = gestationalAge
             ? `${MATERNAL_SYSTEM_PROMPT}\n\nUser Context: The user is currently ${gestationalAge} weeks pregnant.`
             : MATERNAL_SYSTEM_PROMPT;
+        const contextPrompt = knowledgeContext ? `${basePrompt}\n\n${knowledgeContext}` : basePrompt;
 
         const lastUserMessage = messages[messages.length - 1]?.content;
 

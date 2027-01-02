@@ -28,6 +28,10 @@ export default function CaseReviewPage() {
     const [loading, setLoading] = useState(true);
     const [prescriptions, setPrescriptions] = useState<Prescription[]>([]);
     const [doctorNotes, setDoctorNotes] = useState('');
+    const [telemedicineCall, setTelemedicineCall] = useState<any>(null);
+    const [reportFeedback, setReportFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+    const [savingDraft, setSavingDraft] = useState(false);
+    const [sendingReport, setSendingReport] = useState(false);
     const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
     const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
     const [isEscalateModalOpen, setIsEscalateModalOpen] = useState(false);
@@ -54,7 +58,7 @@ export default function CaseReviewPage() {
         if (params.id) {
             fetchCaseDetails(params.id as string);
 
-            // Subscribe to new messages
+            // Subscribe to new messages & live telemedicine_calls transcript updates
             const channel = supabase
                 .channel(`appointment_chat:${params.id}`)
                 .on(
@@ -68,6 +72,15 @@ export default function CaseReviewPage() {
                             const filtered = prev.filter(m => !(m.id.startsWith('temp-') && m.content === newMsg.content));
                             return [...filtered, newMsg];
                         });
+                    }
+                )
+                .on(
+                    'postgres_changes',
+                    { event: '*', schema: 'public', table: 'telemedicine_calls', filter: `id=eq.${params.id}` },
+                    (payload) => {
+                        if (payload.new) {
+                            setTelemedicineCall(payload.new);
+                        }
                     }
                 )
                 .subscribe();
@@ -122,6 +135,9 @@ export default function CaseReviewPage() {
                     diagnosisNotes: doctorNotes,
                     treatmentInstructions: prescriptions.map(p => `${p.medication} ${p.dosage} ${p.frequency}`).join(', '),
                     symptoms: appointment.symptoms || appointment.description,
+                    transcript: telemedicineCall?.transcript || undefined,
+                    appointmentId: appointment.id,
+                    patientId: appointment.user_id,
                     isPregnant,
                     knownConditions: (appointment.patient as any)?.known_conditions || ''
                 })
@@ -184,6 +200,33 @@ export default function CaseReviewPage() {
             }
 
             setAppointment(appointmentWithPatient as any);
+
+            // Hydrate saved clinical notes, prescriptions & call transcript on first load (don't overwrite edits during silent polling)
+            if (!isSilent && aptData.doctor_response) {
+                setDoctorNotes(aptData.doctor_response);
+            }
+
+            if (!isSilent) {
+                const { data: rxData } = await supabase
+                    .from('prescriptions')
+                    .select('*')
+                    .eq('appointment_id', id);
+                if (rxData && rxData.length > 0) {
+                    setPrescriptions(rxData as any);
+                }
+            }
+
+            const { data: callData } = await (supabase as any)
+                .from('telemedicine_calls')
+                .select('id, transcript, ai_summary, provider_notes, diagnosis_notes, duration, status')
+                .eq('id', id)
+                .maybeSingle();
+            if (callData) {
+                setTelemedicineCall(callData);
+                if (!isSilent && !aptData.doctor_response && (callData.provider_notes || callData.diagnosis_notes)) {
+                    setDoctorNotes(callData.provider_notes || callData.diagnosis_notes);
+                }
+            }
 
             // Fetch Messages
             const { data: msgData, error: msgError } = await supabase
@@ -271,140 +314,74 @@ export default function CaseReviewPage() {
 
     const [saving, setSaving] = useState(false);
 
-    const handleCompleteCase = async () => {
+    const handleSaveReport = async (completeAndNotify: boolean) => {
         if (!appointment) return;
 
+        setReportFeedback(null);
+        if (completeAndNotify) setSendingReport(true);
+        else setSavingDraft(true);
+
         try {
-            setSaving(true);
-            // 1. Update Appointment Status
-            const { error: aptError } = await supabase
-                .from('appointments')
-                .update({
-                    status: 'COMPLETED',
-                    doctor_response: doctorNotes,
-                    doctor_id: dummyUserRef.current
-                })
-                .eq('id', appointment.id);
+            const { data: { session } } = await supabase.auth.getSession();
+            const res = await fetch('/api/consultations/save-report', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+                },
+                body: JSON.stringify({
+                    appointmentId: appointment.id,
+                    doctorNotes,
+                    prescriptions,
+                    completeAndNotify,
+                    followUp: completeAndNotify
+                        ? {
+                              enabled: true,
+                              type: followUpType,
+                              intervalDays: followUpInterval,
+                              questions: followUpQuestions,
+                              checklist: followUpChecklist,
+                          }
+                        : undefined,
+                }),
+            });
 
-            if (aptError) throw aptError;
-
-            // 2. Save Prescriptions - DELETE existing ones first to avoid duplicates on retry
-            await supabase.from('prescriptions').delete().eq('appointment_id', appointment.id);
-
-            if (prescriptions.length > 0) {
-                const prescriptionsToSave = prescriptions.map(p => ({
-                    appointment_id: appointment.id,
-                    medication: p.medication,
-                    dosage: p.dosage,
-                    frequency: p.frequency,
-                    duration: p.duration,
-                    notes: p.notes
-                }));
-
-                const { error: rxError } = await supabase
-                    .from('prescriptions')
-                    .insert(prescriptionsToSave);
-
-                if (rxError) throw rxError;
-
-                // Notify Patient about new prescription
-                await notifyPatientOfPrescription(appointment.id, prescriptions.length);
+            const data = await res.json();
+            if (!res.ok) {
+                throw new Error(data?.error || 'Could not save report.');
             }
 
-            // 3. Save Custom EMR entries (consultation_history, diagnosis_records, prescription_history)
-            const { error: emrConsultError } = await (supabase as any)
-                .from('consultation_history')
-                .insert({
-                    appointment_id: appointment.id,
-                    patient_id: appointment.user_id,
-                    doctor_id: dummyUserRef.current,
-                    symptoms: appointment.symptoms || appointment.description,
-                    diagnosis_notes: doctorNotes,
-                    treatment_plan: prescriptions.map(p => `${p.medication} ${p.dosage} ${p.frequency}`).join('\n'),
-                    soap_subjective: 'Patient reports: ' + (appointment.description || appointment.symptoms),
-                    soap_assessment: doctorNotes || 'In Review',
-                    soap_plan: 'Follow-up planned in ' + followUpInterval + ' days'
+            if (Array.isArray(data.prescriptions) && data.prescriptions.length > 0) {
+                setPrescriptions(data.prescriptions);
+            }
+
+            if (completeAndNotify) {
+                setAppointment((prev) => (prev ? { ...prev, status: 'COMPLETED', doctor_response: doctorNotes } : prev));
+                setReportFeedback({
+                    type: 'success',
+                    text: data.emailSent
+                        ? 'Clinical notes & prescriptions saved! The patient has been emailed with instructions to view their report.'
+                        : 'Clinical notes & prescriptions saved and marked completed on the patient’s account.',
                 });
-            if (emrConsultError) console.error('Error saving consultation EMR history:', emrConsultError);
-
-            if (doctorNotes) {
-                const { error: emrDiagError } = await (supabase as any)
-                    .from('diagnosis_records')
-                    .insert({
-                        patient_id: appointment.user_id!,
-                        doctor_id: dummyUserRef.current,
-                        appointment_id: appointment.id,
-                        diagnosis: doctorNotes.split('\n')[0] || 'Unspecified Diagnosis',
-                        severity: appointment.priority === 'URGENT' || appointment.priority === 'HIGH' ? 'SEVERE' : 'MODERATE',
-                        status: 'ACTIVE'
-                    });
-                if (emrDiagError) console.error('Error saving diagnosis EMR:', emrDiagError);
-            }
-
-            if (prescriptions.length > 0) {
-                const pxToSave = prescriptions.map(p => ({
-                    patient_id: appointment.user_id!,
-                    doctor_id: dummyUserRef.current,
-                    appointment_id: appointment.id,
-                    medication: p.medication,
-                    dosage: p.dosage,
-                    frequency: p.frequency,
-                    duration: p.duration,
-                    notes: p.notes,
-                    pharmacy_fulfillment_status: 'pending'
-                }));
-                const { error: emrPxError } = await (supabase as any).from('prescription_history').insert(pxToSave);
-                if (emrPxError) console.error('Error saving prescription EMR history:', emrPxError);
-            }
-
-            // 4. Save Follow-Up Schedule
-            const followUpQuestionsArray = followUpQuestions
-                .split('\n')
-                .map(q => q.trim())
-                .filter(q => q.length > 0);
-            
-            const followUpChecklistArray = followUpChecklist
-                .split(',')
-                .map(c => c.trim())
-                .filter(c => c.length > 0);
-
-            const followUpDetails = {
-                questions: followUpQuestionsArray,
-                checklist: followUpChecklistArray
-            };
-
-            const scheduledAtDate = new Date();
-            scheduledAtDate.setDate(scheduledAtDate.getDate() + followUpInterval);
-
-            const { error: followUpError } = await (supabase as any)
-                .from('follow_up_schedules')
-                .insert({
-                    appointment_id: appointment.id,
-                    doctor_id: dummyUserRef.current,
-                    patient_id: appointment.user_id,
-                    follow_up_type: followUpType,
-                    details: followUpDetails as any,
-                    scheduled_at: scheduledAtDate.toISOString(),
-                    status: 'Scheduled'
+            } else {
+                setReportFeedback({
+                    type: 'success',
+                    text: 'Clinical notes & prescriptions saved.',
                 });
-
-            if (followUpError) {
-                console.error('Error saving follow-up schedule:', followUpError);
             }
-
-            // Notify Patient of case completion
-            await notifyPatientOfAppointmentEvent(appointment.id, 'COMPLETED', { note: doctorNotes });
-
-            alert('Consultation completed successfully! The patient has been notified.');
-            router.push('/dashboard/staff');
-
         } catch (error: any) {
-            console.error('Error completing case:', JSON.stringify(error, null, 2));
-            alert(`Failed to update case: ${error.message || 'Unknown error'}`);
+            console.error('Error saving report:', error);
+            setReportFeedback({
+                type: 'error',
+                text: error?.message || 'Failed to save clinical notes and prescriptions.',
+            });
         } finally {
-            setSaving(false);
+            setSavingDraft(false);
+            setSendingReport(false);
         }
     };
+
+    const handleCompleteCase = async () => handleSaveReport(true);
 
     const getPatientName = () => {
         if (appointment?.patient) {
@@ -574,13 +551,36 @@ export default function CaseReviewPage() {
                                     <div className="text-xs font-bold text-gray-500 uppercase">Patient&apos;s Booking Reason</div>
                                     <p className="text-gray-800">{appointment.symptoms || appointment.description || 'No initial reason provided.'}</p>
                                 </div>
-                                <div className="p-4 rounded-xl bg-gray-50 border border-gray-100 text-sm space-y-1">
-                                    <div className="text-xs font-bold text-gray-500 uppercase">Call Transcript</div>
-                                    <p className="text-gray-500 text-xs">
-                                        {chatMessages.length > 0
-                                            ? chatMessages.map((m) => `${m.role}: ${m.content}`).join('\n')
-                                            : 'Call transcript will appear here once the live audio/video session is recorded and transcribed.'}
-                                    </p>
+                                <div className="p-4 rounded-xl bg-gray-50 border border-gray-100 text-sm space-y-2">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="text-xs font-bold text-gray-500 uppercase flex items-center gap-2">
+                                            Call Transcript
+                                            {telemedicineCall?.status === 'active' && (
+                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold normal-case">
+                                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                                                    Live auto-saving
+                                                </span>
+                                            )}
+                                        </span>
+                                        {telemedicineCall?.duration ? (
+                                            <span className="text-[11px] font-medium text-gray-500">
+                                                Duration: {Math.floor(telemedicineCall.duration / 60)}m {telemedicineCall.duration % 60}s
+                                            </span>
+                                        ) : null}
+                                    </div>
+                                    {telemedicineCall?.transcript ? (
+                                        <p className="text-gray-800 text-xs sm:text-sm leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto bg-white p-3 rounded-lg border border-gray-200/70">
+                                            {telemedicineCall.transcript}
+                                        </p>
+                                    ) : chatMessages.length > 0 ? (
+                                        <p className="text-gray-700 text-xs leading-relaxed whitespace-pre-wrap">
+                                            {chatMessages.map((m) => `${m.role}: ${m.content}`).join('\n')}
+                                        </p>
+                                    ) : (
+                                        <p className="text-gray-500 text-xs">
+                                            Call transcript auto-saves here during and after live audio/video sessions when microphone speech recognition is enabled (Chrome/Edge recommended).
+                                        </p>
+                                    )}
                                 </div>
                             </div>
                         ) : (
@@ -592,7 +592,7 @@ export default function CaseReviewPage() {
                     <div className="space-y-6">
                         {/* AI Summary */}
                         <AISummaryCard
-                            consultationText={`${appointment.description} ${chatMessages.map(m => m.content).join(' ')}`}
+                            consultationText={`${appointment.description || appointment.symptoms || ''} ${telemedicineCall?.transcript || ''} ${chatMessages.map(m => m.content).join(' ')}`}
                         />
 
                         {/* Clinical Actions */}
@@ -630,6 +630,46 @@ export default function CaseReviewPage() {
                                         onChange={setPrescriptions}
                                         appointmentId={appointment.id}
                                     />
+
+                                    {reportFeedback && (
+                                        <div
+                                            className={`p-3 rounded-xl text-xs font-medium border flex items-start gap-2 ${
+                                                reportFeedback.type === 'success'
+                                                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                                    : 'bg-red-50 border-red-200 text-red-700'
+                                            }`}
+                                        >
+                                            {reportFeedback.type === 'success' ? (
+                                                <CheckCircle size={15} className="shrink-0 mt-0.5 text-emerald-600" />
+                                            ) : (
+                                                <AlertTriangle size={15} className="shrink-0 mt-0.5 text-red-500" />
+                                            )}
+                                            <span>{reportFeedback.text}</span>
+                                        </div>
+                                    )}
+
+                                    <div className="pt-3 border-t border-gray-100 flex flex-col gap-2.5">
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            onClick={() => handleSaveReport(false)}
+                                            disabled={savingDraft || sendingReport}
+                                            className="w-full rounded-xl flex items-center justify-center gap-2 font-semibold"
+                                        >
+                                            {savingDraft ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
+                                            {savingDraft ? 'Saving...' : 'Save Notes & Prescription'}
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            variant="primary"
+                                            onClick={() => handleSaveReport(true)}
+                                            disabled={savingDraft || sendingReport}
+                                            className="w-full rounded-xl flex items-center justify-center gap-2 font-bold bg-emerald-600 hover:bg-emerald-700 text-white"
+                                        >
+                                            {sendingReport ? <Loader2 size={15} className="animate-spin" /> : <CheckCircle size={15} />}
+                                            {sendingReport ? 'Saving & Notifying Patient...' : 'Save & Send Report to Patient'}
+                                        </Button>
+                                    </div>
                                 </div>
                             ) : (
                                 <FacilityReferralFlow

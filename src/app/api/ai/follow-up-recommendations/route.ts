@@ -1,10 +1,31 @@
 import { NextResponse } from 'next/server';
 import { getOpenAI } from '@/lib/openai';
+import { getAppointmentTranscript, getPatientTranscriptKnowledge } from '@/lib/ai-knowledge';
 
 // Initialize OpenAI client
 export async function POST(req: Request) {
     try {
-        const { diagnosisNotes, treatmentInstructions, symptoms, isPregnant, knownConditions } = await req.json();
+        const {
+            diagnosisNotes,
+            treatmentInstructions,
+            symptoms,
+            isPregnant,
+            knownConditions,
+            transcript,
+            appointmentId,
+            patientId,
+        } = await req.json();
+
+        const currentTranscript =
+            (typeof transcript === 'string' && transcript.trim()) ||
+            (appointmentId ? await getAppointmentTranscript(appointmentId) : '');
+        const priorKnowledge = patientId
+            ? await getPatientTranscriptKnowledge(patientId, {
+                  excludeAppointmentId: appointmentId,
+                  maxCalls: 3,
+                  maxChars: 2000,
+              })
+            : '';
 
         const prompt = `You are a clinical AI assistant. Given the patient's medical details, recommend a structured, personalized follow-up care schedule.
         
@@ -14,6 +35,8 @@ export async function POST(req: Request) {
         - Treatment & Medications: "${treatmentInstructions || 'None prescribed'}"
         - Is Pregnant: ${isPregnant ? 'Yes' : 'No'}
         - Chronic Conditions: "${knownConditions || 'None'}"
+        ${currentTranscript ? `\n        Current Consultation Call Transcript:\n        "${currentTranscript.slice(0, 6000)}"` : ''}
+        ${priorKnowledge ? `\n        ${priorKnowledge}` : ''}
         
         Based on this context:
         1. Classify the follow-up type into ONE of these: "medication", "lab", "referral", "symptom", "pregnancy", "chronic_disease".

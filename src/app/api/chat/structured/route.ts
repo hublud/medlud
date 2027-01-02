@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getOpenAI } from '@/lib/openai';
+import { getPatientTranscriptKnowledge } from '@/lib/ai-knowledge';
 
 export async function POST(req: Request) {
     try {
@@ -9,16 +10,18 @@ export async function POST(req: Request) {
             }, { status: 500 });
         }
 
-        const { messages, systemPrompt } = await req.json();
+        const { messages, systemPrompt, userId } = await req.json();
 
         if (!messages || !Array.isArray(messages)) {
             return NextResponse.json({ error: 'Messages array is required' }, { status: 400 });
         }
 
         const coreSystemPrompt = systemPrompt || "You are MedLud AI, a helpful health assistant.";
+        const knowledgeContext = userId ? await getPatientTranscriptKnowledge(userId) : '';
 
         const finalSystemPrompt = `
 ${coreSystemPrompt}
+${knowledgeContext ? `\n\n${knowledgeContext}` : ''}
 
 Rules:
 1. Provide helpful, empathetic health information.

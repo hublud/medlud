@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getOpenAI } from '@/lib/openai';
 import { supabase, supabaseAdmin } from '@/lib/supabase';
+import { getPatientTranscriptKnowledge } from '@/lib/ai-knowledge';
 
 export async function POST(req: Request) {
     try {
@@ -53,10 +54,14 @@ export async function POST(req: Request) {
 
         console.log('Sending request to OpenAI with', messages.length, 'messages');
 
+        const knowledgeContext = userId ? await getPatientTranscriptKnowledge(userId) : '';
+        const basePrompt = systemPrompt || 'You are a helpful assistant.';
+        const enrichedPrompt = knowledgeContext ? `${basePrompt}\n\n${knowledgeContext}` : basePrompt;
+
         const completion = await getOpenAI().chat.completions.create({
             model: 'gpt-4o-mini',
             messages: [
-                { role: 'system', content: systemPrompt || 'You are a helpful assistant.' },
+                { role: 'system', content: enrichedPrompt },
                 ...messages
             ],
         });

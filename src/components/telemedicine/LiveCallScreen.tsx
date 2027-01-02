@@ -1,9 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Mic, MicOff, Video, VideoOff, PhoneOff, MoreVertical, ShieldAlert, User, Clock } from 'lucide-react';
+import { Mic, MicOff, Video, VideoOff, PhoneOff, MoreVertical, ShieldAlert, User, Clock, FileText } from 'lucide-react';
+import { formatTranscriptSegment } from '@/lib/transcript-helpers';
 
 interface LiveCallScreenProps {
     type: string;
-    onEndCall: (transcript: string) => void;
+    onEndCall: (transcript: string, durationSeconds: number) => void;
+    onAutoSaveTranscript?: (payload: {
+        lines: string[];
+        durationSeconds: number;
+        keepalive?: boolean;
+    }) => Promise<boolean>;
     agora: any;
     maxDurationMinutes?: number;
     isProvider?: boolean;
@@ -13,6 +19,7 @@ interface LiveCallScreenProps {
 export const LiveCallScreen: React.FC<LiveCallScreenProps> = ({
     type,
     onEndCall,
+    onAutoSaveTranscript,
     agora,
     maxDurationMinutes = 20,
     isProvider = false,
@@ -21,10 +28,16 @@ export const LiveCallScreen: React.FC<LiveCallScreenProps> = ({
     const [isMuted, setIsMuted] = useState(false);
     const [isVideoEnabled, setIsVideoEnabled] = useState(type.toUpperCase() === 'VIDEO');
     const [duration, setDuration] = useState(0);
-    const [transcript, setTranscript] = useState('');
+    const [transcriptStatus, setTranscriptStatus] = useState<'listening' | 'saving' | 'saved' | 'unsupported'>('listening');
     const recognitionRef = useRef<any>(null);
-    const transcriptRef = useRef('');
+    const segmentsRef = useRef<string[]>([]);
+    const lastSavedCountRef = useRef(0);
+    const interimTranscriptRef = useRef('');
+    const savingInFlightRef = useRef(false);
+    const durationRef = useRef(0);
     const endedRef = useRef(false);
+    const mountedRef = useRef(true);
+    const onAutoSaveRef = useRef(onAutoSaveTranscript);
 
     const localVideoRef = useRef<HTMLDivElement>(null);
     const remoteVideoRef = useRef<HTMLDivElement>(null);
@@ -33,19 +46,84 @@ export const LiveCallScreen: React.FC<LiveCallScreenProps> = ({
     const remainingSeconds = Math.max(0, maxSeconds - duration);
     const isWarning = remainingSeconds <= 300 && remainingSeconds > 60;
     const isCritical = remainingSeconds <= 60;
+    const speakerLabel: 'Doctor' | 'Patient' = isProvider ? 'Doctor' : 'Patient';
 
     useEffect(() => {
-        transcriptRef.current = transcript;
-    }, [transcript]);
+        onAutoSaveRef.current = onAutoSaveTranscript;
+    }, [onAutoSaveTranscript]);
+
+    const getFormattedTranscript = () => {
+        const lines = [...segmentsRef.current];
+        const trailing = interimTranscriptRef.current.replace(/\s+/g, ' ').trim();
+        if (trailing) {
+            const line = formatTranscriptSegment({
+                seconds: durationRef.current,
+                speaker: speakerLabel,
+                text: trailing,
+            });
+            if (line) lines.push(line);
+        }
+        return lines.join('\n').trim();
+    };
+
+    const flushTranscriptAutoSave = async (options?: { includeInterim?: boolean; keepalive?: boolean }) => {
+        const saveFn = onAutoSaveRef.current;
+        if (!saveFn) return;
+        if (savingInFlightRef.current && !options?.keepalive) return;
+
+        const unsentFinal = segmentsRef.current.slice(lastSavedCountRef.current);
+        const batch = [...unsentFinal];
+
+        if (options?.includeInterim) {
+            const trailing = interimTranscriptRef.current.replace(/\s+/g, ' ').trim();
+            if (trailing) {
+                const line = formatTranscriptSegment({
+                    seconds: durationRef.current,
+                    speaker: speakerLabel,
+                    text: trailing,
+                });
+                if (line) batch.push(line);
+            }
+        }
+
+        if (batch.length === 0) return;
+
+        const savedTargetCount = segmentsRef.current.length;
+        savingInFlightRef.current = true;
+        if (mountedRef.current && !options?.keepalive) setTranscriptStatus('saving');
+
+        try {
+            const ok = await saveFn({
+                lines: batch,
+                durationSeconds: durationRef.current,
+                keepalive: options?.keepalive,
+            });
+            if (ok) {
+                lastSavedCountRef.current = Math.max(lastSavedCountRef.current, savedTargetCount);
+                if (mountedRef.current && !options?.keepalive) setTranscriptStatus('saved');
+            } else if (mountedRef.current && !options?.keepalive) {
+                setTranscriptStatus('listening');
+            }
+        } catch {
+            if (mountedRef.current && !options?.keepalive) setTranscriptStatus('listening');
+        } finally {
+            savingInFlightRef.current = false;
+        }
+    };
+
+    useEffect(() => {
+        durationRef.current = duration;
+    }, [duration]);
 
     // Call timer (enforces duration set by doctor in rate card)
     useEffect(() => {
         const timer = setInterval(() => {
             setDuration((prev) => {
                 const next = prev + 1;
+                durationRef.current = next;
                 if (next >= maxSeconds && !endedRef.current) {
                     endedRef.current = true;
-                    onEndCall(transcriptRef.current.trim());
+                    onEndCall(getFormattedTranscript(), next);
                 }
                 return next;
             });
@@ -53,42 +131,121 @@ export const LiveCallScreen: React.FC<LiveCallScreenProps> = ({
         return () => clearInterval(timer);
     }, [maxSeconds, onEndCall]);
 
-    // Speech Recognition (guarded so unsupported browsers or denied mic don't crash the call)
+    // Periodic auto-save every 8s + flush when tab closes or goes hidden (works for both VIDEO & AUDIO)
     useEffect(() => {
+        if (!onAutoSaveTranscript) return;
+
+        const autoSaveInterval = setInterval(() => {
+            if (!endedRef.current) {
+                flushTranscriptAutoSave();
+            }
+        }, 8000);
+
+        const handlePageHide = () => {
+            if (!endedRef.current) {
+                flushTranscriptAutoSave({ includeInterim: true, keepalive: true });
+            }
+        };
+
+        const handleVisibilityChange = () => {
+            if (document.visibilityState === 'hidden' && !endedRef.current) {
+                flushTranscriptAutoSave({ includeInterim: true, keepalive: true });
+            }
+        };
+
+        window.addEventListener('pagehide', handlePageHide);
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+
+        return () => {
+            clearInterval(autoSaveInterval);
+            window.removeEventListener('pagehide', handlePageHide);
+            document.removeEventListener('visibilitychange', handleVisibilityChange);
+            if (!endedRef.current) {
+                flushTranscriptAutoSave({ includeInterim: true, keepalive: true });
+            }
+        };
+    }, [onAutoSaveTranscript]);
+
+    // Speech Recognition with auto-restart so Chrome doesn't drop transcription after pauses
+    useEffect(() => {
+        mountedRef.current = true;
         if (typeof window !== 'undefined') {
             const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-            if (SpeechRecognition) {
-                try {
-                    const recognition = new SpeechRecognition();
-                    recognition.continuous = true;
-                    recognition.interimResults = false;
-                    recognition.lang = 'en-US';
+            if (!SpeechRecognition) {
+                setTranscriptStatus('unsupported');
+            } else {
+                const pushFinalChunk = (text: string) => {
+                    const line = formatTranscriptSegment({
+                        seconds: durationRef.current,
+                        speaker: speakerLabel,
+                        text,
+                    });
+                    if (line) {
+                        segmentsRef.current.push(line);
+                    }
+                };
 
-                    recognition.onresult = (event: any) => {
-                        let currentTranscript = '';
-                        for (let i = event.resultIndex; i < event.results.length; i++) {
-                            currentTranscript += event.results[i][0].transcript + ' ';
-                        }
-                        setTranscript((prev) => prev + currentTranscript);
-                    };
+                const startRecognition = () => {
+                    if (!mountedRef.current || endedRef.current) return;
+                    try {
+                        const recognition = new SpeechRecognition();
+                        recognition.continuous = true;
+                        recognition.interimResults = true;
+                        recognition.lang = 'en-US';
 
-                    recognition.onerror = () => {
-                        // Silently ignore recognition errors so call stays active
-                    };
+                        recognition.onresult = (event: any) => {
+                            let interim = '';
+                            for (let i = event.resultIndex; i < event.results.length; i++) {
+                                const chunk = event.results[i][0]?.transcript || '';
+                                if (event.results[i].isFinal) {
+                                    pushFinalChunk(chunk);
+                                } else {
+                                    interim += `${chunk} `;
+                                }
+                            }
+                            interimTranscriptRef.current = interim;
+                        };
 
-                    recognition.start();
-                    recognitionRef.current = recognition;
-                } catch {
-                    // Ignore browsers that block concurrent recognition
-                }
+                        recognition.onerror = (event: any) => {
+                            // Stop restarting only if permission was denied
+                            if (event?.error === 'not-allowed' || event?.error === 'service-not-allowed') {
+                                recognitionRef.current = null;
+                                if (mountedRef.current) setTranscriptStatus('unsupported');
+                            }
+                        };
+
+                        recognition.onend = () => {
+                            // Flush any trailing interim text before restarting
+                            if (interimTranscriptRef.current.trim()) {
+                                pushFinalChunk(interimTranscriptRef.current);
+                                interimTranscriptRef.current = '';
+                            }
+                            if (mountedRef.current && !endedRef.current && recognitionRef.current === recognition) {
+                                setTimeout(startRecognition, 300);
+                            }
+                        };
+
+                        recognitionRef.current = recognition;
+                        recognition.start();
+                    } catch {
+                        // Ignore browsers that block concurrent recognition
+                    }
+                };
+
+                startRecognition();
             }
         }
         return () => {
+            mountedRef.current = false;
             if (recognitionRef.current) {
-                try { recognitionRef.current.stop(); } catch {}
+                try {
+                    const rec = recognitionRef.current;
+                    recognitionRef.current = null;
+                    rec.stop();
+                } catch {}
             }
         };
-    }, []);
+    }, [speakerLabel]);
 
     // Local Video Rendering
     useEffect(() => {
@@ -216,8 +373,28 @@ export const LiveCallScreen: React.FC<LiveCallScreenProps> = ({
 
             {/* Controls Bar */}
             <div className="min-h-[76px] py-2 pb-safe bg-gray-900/95 backdrop-blur-md flex items-center justify-between px-4 sm:px-6 border-t border-white/10">
-                <div className="text-white/70 text-xs font-mono hidden sm:block">
-                    {formatTime(duration)} / {formatTime(maxSeconds)}
+                <div className="hidden sm:flex items-center gap-3">
+                    <div className="text-white/70 text-xs font-mono">
+                        {formatTime(duration)} / {formatTime(maxSeconds)}
+                    </div>
+                    <div
+                        className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium ${
+                            transcriptStatus === 'unsupported'
+                                ? 'bg-amber-900/50 text-amber-200 border border-amber-500/40'
+                                : 'bg-white/10 text-emerald-200 border border-emerald-500/30'
+                        }`}
+                    >
+                        <FileText size={11} />
+                        <span>
+                            {transcriptStatus === 'saving'
+                                ? 'Saving transcript...'
+                                : transcriptStatus === 'saved'
+                                ? 'Transcript auto-saved'
+                                : transcriptStatus === 'unsupported'
+                                ? 'Auto-transcript unavailable'
+                                : 'Auto-transcript active'}
+                        </span>
+                    </div>
                 </div>
 
                 <div className="flex items-center justify-center gap-3 sm:gap-4 flex-1 sm:flex-none">
@@ -243,7 +420,7 @@ export const LiveCallScreen: React.FC<LiveCallScreenProps> = ({
                         onClick={() => {
                             if (!endedRef.current) {
                                 endedRef.current = true;
-                                onEndCall(transcriptRef.current.trim());
+                                onEndCall(getFormattedTranscript(), durationRef.current);
                             }
                         }}
                         className="p-3.5 sm:p-4 rounded-full bg-red-600 text-white hover:bg-red-700 transition-colors shadow-lg hover:shadow-red-900/20"

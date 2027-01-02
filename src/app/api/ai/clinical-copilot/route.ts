@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { getOpenAI } from '@/lib/openai';
+import { getAppointmentTranscript, getPatientTranscriptKnowledge } from '@/lib/ai-knowledge';
 
 export async function POST(req: NextRequest) {
   try {
@@ -11,9 +12,19 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'appointment_id, patient_id, and doctor_id are required' }, { status: 400 });
     }
 
+    const savedCallTranscript = transcript || (await getAppointmentTranscript(appointment_id));
+    const priorKnowledge = await getPatientTranscriptKnowledge(patient_id, {
+      excludeAppointmentId: appointment_id,
+      maxCalls: 3,
+      maxChars: 2000,
+    });
+
     const combinedText =
-      transcript ||
+      savedCallTranscript ||
       (Array.isArray(messages) ? messages.map((m: any) => `${m.role}: ${m.content}`).join('\n') : '');
+    const analysisInput = priorKnowledge
+      ? `${combinedText}\n\n${priorKnowledge}`
+      : combinedText;
 
     let aiResult: any = {
       extracted_symptoms: [],
@@ -37,7 +48,7 @@ export async function POST(req: NextRequest) {
               content:
                 'You are Medlud AI Clinical Copilot. Analyze the authorised consultation transcript/messages. Return JSON with: extracted_symptoms (string[]), clinical_markers ({ marker: string, severity: "Critical"|"High"|"Moderate"|"Informational", source: "patient_reported"|"ai_inferred" }[]), suggested_questions (string[]), structured_summary ({ chief_complaint: string, history_of_present_illness: string, key_observations: string, follow_up_notes: string }). Never issue final diagnoses or prescriptions.',
             },
-            { role: 'user', content: combinedText },
+            { role: 'user', content: analysisInput },
           ],
         });
         const parsed = JSON.parse(completion.choices[0]?.message?.content || '{}');
