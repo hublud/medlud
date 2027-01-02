@@ -102,8 +102,7 @@ export default function PatientDashboardPage() {
         const all = data || [];
         const upcomingStatuses = ['pending', 'confirmed', 'scheduled', 'awaiting_payment', 'in_progress', 'active'];
         const completed = all.filter((a: any) => (a.status || '').toLowerCase() === 'completed');
-        setUpcoming(all.filter((a: any) => upcomingStatuses.includes((a.status || '').toLowerCase()))
-          .sort((a: any, b: any) => new Date(a.date).getTime() - new Date(b.date).getTime()));
+        setUpcoming(all.filter((a: any) => upcomingStatuses.includes((a.status || '').toLowerCase())));
         setCompletedCount(completed.length);
         setRecent(completed.slice(0, 5));
       } catch {

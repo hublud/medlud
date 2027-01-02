@@ -81,6 +81,31 @@ export async function ensureConsultationRowForAppointment(
 }
 
 /**
+ * Resolves an appointment's duration in minutes without assuming
+ * `appointments.duration_minutes` exists (current DB uses `duration` text + `service_id`).
+ */
+export function resolveAppointmentDurationMinutes(
+  apt: any,
+  serviceDurations?: Record<string, number>,
+  fallback: number = 30
+): number {
+  const numericCol = Number(apt?.duration_minutes);
+  if (Number.isFinite(numericCol) && numericCol > 0) return numericCol;
+
+  const svcDuration = apt?.service_id && serviceDurations ? Number(serviceDurations[apt.service_id]) : 0;
+  if (Number.isFinite(svcDuration) && svcDuration > 0) return svcDuration;
+
+  const rawText = String(apt?.duration || '').trim();
+  const match = rawText.match(/(\d+(?:\.\d+)?)/);
+  if (match) {
+    const parsed = Number(match[1]);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+
+  return fallback;
+}
+
+/**
  * Checks whether an appointment is considered "blocking" a doctor's time slot.
  * Abandoned `awaiting_payment` rows older than 30 minutes do not hold slots forever.
  */

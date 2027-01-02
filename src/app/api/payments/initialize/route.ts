@@ -3,6 +3,28 @@ import { createClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { getAuthenticatedUser } from '@/lib/auth-server';
 
+function isAllowedOrigin(origin: string, fallbackAppUrl?: string): boolean {
+    try {
+        const host = new URL(origin).hostname.toLowerCase();
+        if (
+            host === 'localhost' ||
+            host === '127.0.0.1' ||
+            host === 'medlud.com' ||
+            host.endsWith('.medlud.com') ||
+            host.endsWith('.vercel.app')
+        ) {
+            return true;
+        }
+        if (fallbackAppUrl) {
+            const fallbackHost = new URL(fallbackAppUrl).hostname.toLowerCase();
+            if (host === fallbackHost) return true;
+        }
+    } catch {
+        return false;
+    }
+    return false;
+}
+
 function getSafeRedirectUrl(appUrl: string, redirectPath?: string | null, fallback = '/dashboard/wallet?payment=success') {
     if (redirectPath && redirectPath.startsWith('/') && !redirectPath.startsWith('//')) {
         return `${appUrl}${redirectPath}`;
@@ -40,7 +62,12 @@ export async function POST(req: Request) {
             (req.headers.get('x-forwarded-host')
                 ? `${req.headers.get('x-forwarded-proto') || 'https'}://${req.headers.get('x-forwarded-host')}`
                 : null);
-        const appUrl = (process.env.NEXT_PUBLIC_APP_URL || reqOrigin || 'http://localhost:3000').replace(/\/$/, '');
+        const envAppUrl = process.env.NEXT_PUBLIC_APP_URL;
+        const appUrl = (
+            reqOrigin && isAllowedOrigin(reqOrigin, envAppUrl)
+                ? reqOrigin
+                : envAppUrl || 'http://localhost:3000'
+        ).replace(/\/$/, '');
         let finalAmount = Number(amount);
         let finalEmail = email || auth.user?.email || '';
         let finalUserId = auth.user?.id || metadata?.user_id || null;

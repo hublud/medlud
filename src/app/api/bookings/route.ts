@@ -8,7 +8,7 @@ import {
   fitsAvailabilityPeriod,
   parseAppointmentDate,
 } from '@/utils/dateUtils';
-import { isBlockingAppointment } from '@/lib/consultation-helpers';
+import { isBlockingAppointment, resolveAppointmentDurationMinutes } from '@/lib/consultation-helpers';
 
 const DEFAULT_COMMISSION_RATE = 0.20;
 
@@ -123,12 +123,32 @@ export async function POST(req: NextRequest) {
     // Prevent double-booking overlapping slots for this provider
     const rangeStartIso = new Date(bookingDate.getTime() - 4 * 60 * 60 * 1000).toISOString();
     const rangeEndIso = new Date(bookingDate.getTime() + (durationMinutes + 60) * 60 * 1000).toISOString();
-    const { data: nearbyApts } = await (supabaseAdmin as any)
+    const { data: nearbyApts, error: nearbyErr } = await (supabaseAdmin as any)
       .from('appointments')
-      .select('id, date, status, payment_status, duration_minutes, created_at')
+      .select('id, date, status, payment_status, duration, service_id, created_at')
       .eq('doctor_id', provider_id)
       .gte('date', rangeStartIso)
       .lte('date', rangeEndIso);
+
+    if (nearbyErr) {
+      console.error('[bookings] Failed to check slot overlap:', nearbyErr);
+      return NextResponse.json({ error: 'Unable to verify slot availability' }, { status: 503 });
+    }
+
+    const nearbySvcIds = Array.from(
+      new Set<string>((nearbyApts || []).map((a: any) => String(a.service_id || '')).filter(Boolean))
+    );
+    const serviceDurations: Record<string, number> = { [service.id]: durationMinutes };
+    const missingSvcIds = nearbySvcIds.filter((id) => !(id in serviceDurations));
+    if (missingSvcIds.length > 0) {
+      const { data: svcs } = await (supabaseAdmin as any)
+        .from('provider_services')
+        .select('id, duration_minutes')
+        .in('id', missingSvcIds);
+      (svcs || []).forEach((s: any) => {
+        if (s.id && Number(s.duration_minutes) > 0) serviceDurations[s.id] = Number(s.duration_minutes);
+      });
+    }
 
     const newStartMs = bookingDate.getTime();
     const newEndMs = newStartMs + durationMinutes * 60 * 1000;
@@ -136,7 +156,7 @@ export async function POST(req: NextRequest) {
       if (!isBlockingAppointment(a, nowMs)) return false;
       const parsed = parseAppointmentDate(a.date);
       if (!parsed) return false;
-      const existingDur = Number(a.duration_minutes) > 0 ? Number(a.duration_minutes) : 30;
+      const existingDur = resolveAppointmentDurationMinutes(a, serviceDurations, 30);
       const existingStartMs = parsed.getTime();
       const existingEndMs = existingStartMs + existingDur * 60 * 1000;
       return newStartMs < existingEndMs && newEndMs > existingStartMs;

@@ -10,7 +10,7 @@ import {
   minutesToHHMM,
   parseAppointmentDate,
 } from '@/utils/dateUtils';
-import { isBlockingAppointment } from '@/lib/consultation-helpers';
+import { isBlockingAppointment, resolveAppointmentDurationMinutes } from '@/lib/consultation-helpers';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -126,12 +126,29 @@ export async function GET(req: NextRequest) {
     const windowStartIso = new Date(new Date(`${targetDate}T00:00:00+01:00`).getTime() - 4 * 60 * 60 * 1000).toISOString();
     const windowEndIso = new Date(new Date(`${targetDate}T23:59:59+01:00`).getTime() + 4 * 60 * 60 * 1000).toISOString();
 
-    const { data: existingApts } = await (supabaseAdmin as any)
+    const { data: existingApts, error: existingErr } = await (supabaseAdmin as any)
       .from('appointments')
-      .select('id, date, status, payment_status, duration_minutes, created_at')
+      .select('id, date, status, payment_status, duration, service_id, created_at')
       .eq('doctor_id', providerId)
       .gte('date', windowStartIso)
       .lte('date', windowEndIso);
+
+    if (existingErr) {
+      console.error('[practice/slots] Failed to load existing appointments:', existingErr);
+      return NextResponse.json({ error: 'Unable to load existing bookings' }, { status: 503 });
+    }
+
+    const svcIds = [...new Set((existingApts || []).map((a: any) => a.service_id).filter(Boolean))];
+    const serviceDurations: Record<string, number> = {};
+    if (svcIds.length > 0) {
+      const { data: svcs } = await (supabaseAdmin as any)
+        .from('provider_services')
+        .select('id, duration_minutes')
+        .in('id', svcIds);
+      (svcs || []).forEach((s: any) => {
+        if (s.id && Number(s.duration_minutes) > 0) serviceDurations[s.id] = Number(s.duration_minutes);
+      });
+    }
 
     const nowMs = Date.now();
     const bookedRanges: Array<{ start: number; end: number }> = (existingApts || [])
@@ -139,7 +156,7 @@ export async function GET(req: NextRequest) {
       .map((a: any) => {
         const parsed = parseAppointmentDate(a.date);
         if (!parsed) return null;
-        const dur = Number(a.duration_minutes) > 0 ? Number(a.duration_minutes) : 30;
+        const dur = resolveAppointmentDurationMinutes(a, serviceDurations, 30);
         return {
           start: parsed.getTime(),
           end: parsed.getTime() + dur * 60 * 1000,

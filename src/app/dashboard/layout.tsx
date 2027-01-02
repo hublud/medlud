@@ -36,7 +36,11 @@ export default function DashboardLayout({
 
             if (!user) {
                 console.log('[DashboardLayout] No user found, redirecting to login');
-                router.push('/login');
+                const currentPath =
+                    typeof window !== 'undefined'
+                        ? `${window.location.pathname}${window.location.search}`
+                        : pathname;
+                router.push(`/login?redirectTo=${encodeURIComponent(currentPath)}`);
             } else if (
                 profile?.facility_staff &&
                 !pathname.startsWith('/dashboard/staff/emr') &&

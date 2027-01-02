@@ -1,5 +1,6 @@
 import { supabaseAdmin } from './supabase';
 import { resend } from './resend';
+import { resolveAppointmentDurationMinutes } from './consultation-helpers';
 
 export async function broadcastNewConsultation(consultationId: string) {
     try {
@@ -364,7 +365,7 @@ export async function notifyAppointmentConfirmed(
     try {
         const { data: apt, error: aptError } = await (supabaseAdmin as any)
             .from('appointments')
-            .select('id, title, type, date, symptoms, agreed_price_ngn, provider_earnings_ngn, duration_minutes, user_id, doctor_id')
+            .select('id, title, type, date, symptoms, agreed_price_ngn, provider_earnings_ngn, duration, service_id, user_id, doctor_id')
             .eq('id', appointmentId)
             .maybeSingle();
 
@@ -396,7 +397,7 @@ export async function notifyAppointmentConfirmed(
             doctorRole === 'doctor' && !/^dr\.?\s/i.test(rawDocName) ? `Dr. ${rawDocName}` : rawDocName;
         const doctorEmail = (doctor as any)?.email;
 
-        const effectiveDuration = Number(apt.duration_minutes || durationMinutes || 20);
+        const effectiveDuration = resolveAppointmentDurationMinutes(apt, undefined, durationMinutes || 20);
         const typeLabel =
             (apt.type || '').toLowerCase() === 'video'
                 ? 'Video Consultation'
@@ -518,7 +519,7 @@ export async function notifyUpcomingAppointmentReminder(appointmentId: string) {
     try {
         const { data: apt, error: aptError } = await (supabaseAdmin as any)
             .from('appointments')
-            .select('id, type, date, duration_minutes, user_id, doctor_id')
+            .select('id, type, date, duration, service_id, user_id, doctor_id')
             .eq('id', appointmentId)
             .maybeSingle();
 
@@ -546,7 +547,18 @@ export async function notifyUpcomingAppointmentReminder(appointmentId: string) {
                 : rawType === 'audio' || rawType === 'voice'
                 ? 'Voice Consultation'
                 : 'Chat Consultation';
-        const durationMinutes = Number(apt.duration_minutes) > 0 ? Number(apt.duration_minutes) : 20;
+        let serviceDurations: Record<string, number> | undefined;
+        if (apt.service_id) {
+            const { data: svc } = await (supabaseAdmin as any)
+                .from('provider_services')
+                .select('id, duration_minutes')
+                .eq('id', apt.service_id)
+                .maybeSingle();
+            if (svc?.id && Number(svc.duration_minutes) > 0) {
+                serviceDurations = { [svc.id]: Number(svc.duration_minutes) };
+            }
+        }
+        const durationMinutes = resolveAppointmentDurationMinutes(apt, serviceDurations, 20);
 
         let dateFormatted = 'Today';
         let timeFormatted = 'shortly';

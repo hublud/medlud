@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabase, supabaseAdmin } from '@/lib/supabase';
 import { findNextAvailableSlot, parseAppointmentDate } from '@/utils/dateUtils';
-import { isBlockingAppointment } from '@/lib/consultation-helpers';
+import { isBlockingAppointment, resolveAppointmentDurationMinutes } from '@/lib/consultation-helpers';
 
 export async function GET(req: NextRequest) {
   try {
@@ -49,7 +49,10 @@ export async function GET(req: NextRequest) {
           .select('staff_id, rating')
           .in('staff_id', providerIds),
       ]);
-      if (servicesError) return NextResponse.json({ error: 'Unable to load services' }, { status: 503 });
+      if (servicesError) {
+        console.error('[marketplace/providers] Failed to load services:', servicesError);
+        return NextResponse.json({ error: 'Unable to load services' }, { status: 503 });
+      }
 
       (services || []).forEach((s: any) => {
         if (!servicesMap[s.provider_id]) servicesMap[s.provider_id] = [];
@@ -112,6 +115,14 @@ export async function GET(req: NextRequest) {
     );
 
     const now = Date.now();
+    const serviceDurations: Record<string, number> = {};
+    Object.values(servicesMap).forEach((list) => {
+      list.forEach((s: any) => {
+        const d = Number(s.duration_minutes);
+        if (s.id && Number.isFinite(d) && d > 0) serviceDurations[s.id] = d;
+      });
+    });
+
     const bookings: Record<string, Array<{ start: number; end: number }>> = {};
     const ids = results.map((p: any) => p.provider_id);
     // Keep each PostgREST filter small while fetching bookings in batches.
@@ -119,18 +130,21 @@ export async function GET(req: NextRequest) {
       for (let page = 0; ; page++) {
         const { data: appointments, error: bookingError } = await (supabaseAdmin as any)
           .from('appointments')
-          .select('doctor_id, date, status, payment_status, duration_minutes, created_at')
+          .select('doctor_id, date, status, payment_status, duration, service_id, created_at')
           .in('doctor_id', ids.slice(offset, offset + 100))
           .gte('date', new Date(now - 24 * 60 * 60 * 1000).toISOString())
           .lt('date', new Date(now + 15 * 24 * 60 * 60 * 1000).toISOString())
           .order('id')
           .range(page * 1000, page * 1000 + 999);
-        if (bookingError) return NextResponse.json({ error: 'Unable to load availability' }, { status: 503 });
+        if (bookingError) {
+          console.error('[marketplace/providers] Failed to load availability:', bookingError);
+          return NextResponse.json({ error: 'Unable to load availability' }, { status: 503 });
+        }
         for (const appointment of appointments || []) {
           const date = parseAppointmentDate(appointment.date);
           if (!date || !isBlockingAppointment(appointment, now)) continue;
           const start = date.getTime();
-          const duration = Number(appointment.duration_minutes) > 0 ? Number(appointment.duration_minutes) : 30;
+          const duration = resolveAppointmentDurationMinutes(appointment, serviceDurations, 30);
           (bookings[appointment.doctor_id] ||= []).push({ start, end: start + duration * 60000 });
         }
         if (!appointments || appointments.length < 1000) break;
