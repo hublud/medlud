@@ -74,9 +74,14 @@ export default function DoctorDashboardOverviewPage() {
     load();
   }, [user, router]);
 
-  const queue = appointments.filter((a) =>
-    ['pending', 'confirmed', 'scheduled', 'in_progress', 'active', 'awaiting_payment'].includes((a.status || '').toLowerCase())
-  );
+  const queue = appointments.filter((a) => {
+    const st = (a.status || '').toLowerCase();
+    const pay = (a.payment_status || '').toLowerCase();
+    return (
+      ['paid', 'settled'].includes(pay) &&
+      ['confirmed', 'scheduled', 'in_progress', 'active'].includes(st)
+    );
+  });
   const completed = appointments.filter((a) => (a.status || '').toLowerCase() === 'completed');
   const uniquePatients = new Set(appointments.map((a) => a.user_id).filter(Boolean)).size;
   const netEarnings = appointments
@@ -191,14 +196,12 @@ export default function DoctorDashboardOverviewPage() {
             </div>
           ) : queue.length === 0 ? (
             <div className="text-sm text-text-secondary py-10 px-4 text-center bg-gray-50 rounded-2xl border border-dashed border-border">
-              No upcoming consultations in your queue yet.
+              No paid confirmed consultations in your queue yet.
             </div>
           ) : (
             <div className="divide-y divide-border">
               {queue.slice(0, 5).map((apt) => {
-                const isUnpaid =
-                  (apt.status || '').toLowerCase() === 'awaiting_payment' ||
-                  (apt.payment_status || '').toLowerCase() === 'unpaid';
+                const isLive = ['active', 'in_progress'].includes((apt.status || '').toLowerCase());
                 const mode = (apt.type || '').toLowerCase();
                 return (
                   <div
@@ -228,11 +231,7 @@ export default function DoctorDashboardOverviewPage() {
                           <span className="font-bold text-text-primary text-sm truncate">
                             {apt.title || 'Patient Consultation'}
                           </span>
-                          {isUnpaid ? (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200/70">
-                              Awaiting Payment
-                            </span>
-                          ) : ['active', 'in_progress'].includes((apt.status || '').toLowerCase()) ? (
+                          {isLive ? (
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-50 text-sky-700 border border-sky-200/70">
                               Live
                             </span>
@@ -257,24 +256,11 @@ export default function DoctorDashboardOverviewPage() {
                           Workspace
                         </Button>
                       </Link>
-                      {isUnpaid ? (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled
-                          className="w-full sm:w-auto rounded-xl min-h-[38px] opacity-60"
-                        >
-                          Unpaid
+                      <Link href={`/dashboard/telemedicine/session/${apt.id}`} className="w-full sm:w-auto">
+                        <Button variant="primary" size="sm" className="w-full rounded-xl min-h-[38px]">
+                          {isLive ? 'Join Session' : 'Start Session'}
                         </Button>
-                      ) : (
-                        <Link href={`/dashboard/telemedicine/session/${apt.id}`} className="w-full sm:w-auto">
-                          <Button variant="primary" size="sm" className="w-full rounded-xl min-h-[38px]">
-                            {['active', 'in_progress'].includes((apt.status || '').toLowerCase())
-                              ? 'Join Session'
-                              : 'Start Session'}
-                          </Button>
-                        </Link>
-                      )}
+                      </Link>
                     </div>
                   </div>
                 );

@@ -35,8 +35,11 @@ export default function StaffAppointmentsPage() {
 
   const filtered = appointments.filter((a) => {
     const st = (a.status || '').toLowerCase();
+    const pay = (a.payment_status || '').toLowerCase();
+    const isUnpaid = st === 'awaiting_payment' || pay === 'unpaid';
+    if (isUnpaid) return false;
     if (tab === 'Upcoming')
-      return ['pending', 'confirmed', 'scheduled', 'in_progress', 'active', 'awaiting_payment'].includes(st);
+      return ['paid', 'settled'].includes(pay) && ['confirmed', 'scheduled', 'in_progress', 'active'].includes(st);
     if (tab === 'Completed') return st === 'completed';
     if (tab === 'Cancelled') return ['cancelled', 'refunded'].includes(st);
     return true;
