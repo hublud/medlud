@@ -13,7 +13,6 @@ import {
   Video,
   Phone,
   MessageSquare,
-  Bell,
   User,
   FileText,
   Pill,
@@ -28,6 +27,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { formatAppointmentDateTime } from '@/utils/dateUtils';
+import { NotificationBell } from '@/components/dashboard/NotificationBell';
 
 export default function PatientDashboardPage() {
   const router = useRouter();
@@ -146,13 +146,7 @@ export default function PatientDashboardPage() {
             </div>
 
             <div className="flex items-center gap-2.5 shrink-0">
-              <Link
-                href="/dashboard/appointments"
-                className="p-2.5 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur-sm border border-white/20 text-white transition-colors"
-                title="Appointments & Notifications"
-              >
-                <Bell size={18} />
-              </Link>
+              <NotificationBell variant="hero" />
               <Link
                 href="/dashboard/profile"
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-primary text-sm font-bold shadow-sm hover:bg-emerald-50 transition-colors"

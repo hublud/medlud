@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { getAuthenticatedUser } from '@/lib/auth-server';
 import { ensureConsultationRowForAppointment, normalizeConsultationType } from '@/lib/consultation-helpers';
+import { createUserNotificationAdmin } from '@/lib/user-notifications';
 
 const CLINICAL_ROLES = new Set([
   'doctor',
@@ -169,6 +170,18 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: aptErr.message }, { status: 500 });
       }
       updatedAppointment = aptData;
+    }
+
+    // Notify patient in-app (triggers unread badge, sound & browser/lockscreen alert)
+    const patientUserId = updatedAppointment?.user_id || updatedConsultation?.user_id;
+    if (patientUserId) {
+      await createUserNotificationAdmin({
+        userId: patientUserId,
+        title: 'Your Consultation Has Started',
+        message: 'Your healthcare provider has started your session. Tap to join now.',
+        type: 'TELEMEDICINE',
+        actionUrl: `/dashboard/telemedicine/session/${id}`,
+      });
     }
 
     return NextResponse.json({

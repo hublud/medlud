@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { MapPin, Bell, Mic, Camera, ArrowLeft } from 'lucide-react';
+import { requestBrowserNotificationPermission, playNotificationSound } from '@/lib/notification-alerts';
 
 const hardwarePermissions = [
     { icon: MapPin, title: 'Location', description: 'To find nearby care & for emergencies.' },
@@ -42,6 +43,16 @@ export default function PermissionsPage() {
             setError('You are not logged in. Please refresh the page.');
             setLoading(false);
             return;
+        }
+
+        // Request browser/device notification permission (non-blocking if user declines)
+        try {
+            const perm = await requestBrowserNotificationPermission();
+            if (perm === 'granted') {
+                playNotificationSound();
+            }
+        } catch {
+            // non-blocking
         }
 
         const updates = {

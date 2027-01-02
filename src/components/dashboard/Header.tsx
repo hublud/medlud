@@ -1,15 +1,14 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import Link from 'next/link';
-import { User, Bell } from 'lucide-react';
-import { NotificationDropdown } from './NotificationDropdown';
+import { User } from 'lucide-react';
+import { NotificationBell } from './NotificationBell';
 
 import { useAuth } from '@/context/AuthContext';
 
 export const Header: React.FC = () => {
     const { profile, user } = useAuth();
-    const [showNotifications, setShowNotifications] = useState(false);
 
     // Get first name with robust fallback
     const getFirstName = () => {
@@ -33,19 +32,7 @@ export const Header: React.FC = () => {
                 </p>
             </div>
             <div className="flex items-center justify-end gap-3 w-full sm:w-auto">
-                <div
-                    className="relative bg-white p-2 rounded-full border border-border hover:bg-gray-50 transition-colors cursor-pointer group"
-                    onClick={() => setShowNotifications(!showNotifications)}
-                >
-                    <Bell size={20} className="text-text-secondary group-hover:text-primary transition-colors sm:w-6 sm:h-6" />
-                    <span className="absolute top-1.5 right-2 w-2 h-2 sm:w-2.5 sm:h-2.5 bg-red-500 rounded-full border-2 border-white"></span>
-                </div>
-
-                {/* Notification Dropdown */}
-                <NotificationDropdown
-                    isOpen={showNotifications}
-                    onClose={() => setShowNotifications(false)}
-                />
+                <NotificationBell variant="light" />
 
                 <Link href="/dashboard/profile">
                     <div className="bg-gray-100 p-2 rounded-full border border-border hover:bg-gray-200 transition-colors cursor-pointer">

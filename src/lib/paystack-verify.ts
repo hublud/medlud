@@ -5,6 +5,7 @@ import {
   ensureConsultationRowForAppointment,
   resolveAppointmentDurationMinutes,
 } from '@/lib/consultation-helpers';
+import { createUserNotificationAdmin } from '@/lib/user-notifications';
 
 const FROM_EMAIL = process.env.RESEND_FROM_EMAIL || 'Medlud <onboarding@resend.dev>';
 
@@ -307,6 +308,17 @@ export async function verifyAndProcessPaystackPayment(
       status: 'success',
       reference_id: reference,
     });
+
+    // 4b. Create in-app notification for payment success
+    if (appointment.user_id) {
+      await createUserNotificationAdmin({
+        userId: appointment.user_id,
+        title: 'Payment Confirmed',
+        message: `Your payment of ₦${Number(amountNaira).toLocaleString()} for ${appointment.title || 'your consultation'} was successful. Tap to open your session.`,
+        type: 'PAYMENT',
+        actionUrl: `/dashboard/telemedicine/session/${appointment_id}`,
+      });
+    }
 
     // 5. Send branded Medlud Payment & Session Confirmation email to patient
     const customerEmail = txData?.customer?.email;

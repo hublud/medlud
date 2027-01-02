@@ -19,6 +19,7 @@ import {
     Play,
     AlertCircle,
     RefreshCw,
+    Calendar,
 } from 'lucide-react';
 import Link from 'next/link';
 import { parseAppointmentDate, formatAppointmentDateTime } from '@/utils/dateUtils';
@@ -67,6 +68,11 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
     const [patientAcceptedJoin, setPatientAcceptedJoin] = useState<boolean>(false);
     const [startingSession, setStartingSession] = useState<boolean>(false);
     const [startError, setStartError] = useState<string | null>(null);
+    const [showRescheduleForm, setShowRescheduleForm] = useState<boolean>(false);
+    const [rescheduleDateTime, setRescheduleDateTime] = useState<string>('');
+    const [rescheduleNote, setRescheduleNote] = useState<string>('');
+    const [rescheduling, setRescheduling] = useState<boolean>(false);
+    const [rescheduleFeedback, setRescheduleFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
     const [wasWaitingForProvider, setWasWaitingForProvider] = useState<boolean>(false);
     const [nowMs, setNowMs] = useState<number>(() => Date.now());
     const initDoneRef = useRef(false);
@@ -380,6 +386,53 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
         enterConsultationRoom(consultation);
     };
 
+    const handleRescheduleSession = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!rescheduleDateTime) {
+            setRescheduleFeedback({ type: 'error', text: 'Please select a new date and time.' });
+            return;
+        }
+        setRescheduling(true);
+        setRescheduleFeedback(null);
+        try {
+            const { data: { session: authSession } } = await supabase.auth.getSession();
+            const res = await fetch('/api/consultations/reschedule', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(authSession?.access_token ? { Authorization: `Bearer ${authSession.access_token}` } : {}),
+                },
+                body: JSON.stringify({
+                    id: consultationId,
+                    newDate: rescheduleDateTime,
+                    note: rescheduleNote,
+                }),
+            });
+            const data = await res.json();
+            if (!res.ok) {
+                throw new Error(data?.error || 'Could not reschedule session.');
+            }
+            if (data.appointment) {
+                setAppointmentInfo(data.appointment);
+            }
+            setShowRescheduleForm(false);
+            setRescheduleNote('');
+            setRescheduleFeedback({
+                type: 'success',
+                text: data.emailSent
+                    ? 'Session rescheduled! The patient has been notified by email and in-app notification.'
+                    : 'Session rescheduled and updated on the patient’s account.',
+            });
+        } catch (err: any) {
+            setRescheduleFeedback({
+                type: 'error',
+                text: err?.message || 'Could not reschedule session.',
+            });
+        } finally {
+            setRescheduling(false);
+        }
+    };
+
     const handleConnected = useCallback(() => {
         setViewState('LIVE');
     }, []);
@@ -602,6 +655,18 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
                         </div>
                     )}
 
+                    {rescheduleFeedback && (
+                        <div
+                            className={`p-3 rounded-xl text-xs sm:text-sm border ${
+                                rescheduleFeedback.type === 'success'
+                                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                    : 'bg-red-50 border-red-200 text-red-700'
+                            }`}
+                        >
+                            {rescheduleFeedback.text}
+                        </div>
+                    )}
+
                     <div className="space-y-2">
                         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold uppercase tracking-wider">
                             <Clock size={12} /> {isBeforeTime ? 'Scheduled Session' : 'Ready to Start'}
@@ -646,6 +711,65 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
                             {startingSession ? <Loader2 size={18} className="animate-spin" /> : <Play size={18} />}
                             {startingSession ? 'Starting Session...' : isBeforeTime ? 'Start Session Now' : 'Start Session'}
                         </button>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setRescheduleFeedback(null);
+                                setShowRescheduleForm((prev) => !prev);
+                            }}
+                            className="w-full py-3 bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 font-semibold rounded-xl transition flex items-center justify-center gap-2 text-sm"
+                        >
+                            <Calendar size={16} />
+                            {showRescheduleForm ? 'Close Reschedule' : 'Reschedule Session'}
+                        </button>
+                        {showRescheduleForm && (
+                            <form
+                                onSubmit={handleRescheduleSession}
+                                className="bg-gray-50 border border-border rounded-2xl p-4 text-left space-y-3"
+                            >
+                                <div>
+                                    <label className="block text-xs font-semibold text-text-secondary mb-1">
+                                        New Date &amp; Time (WAT) *
+                                    </label>
+                                    <input
+                                        type="datetime-local"
+                                        required
+                                        value={rescheduleDateTime}
+                                        onChange={(e) => setRescheduleDateTime(e.target.value)}
+                                        className="w-full px-3 py-2 rounded-xl border border-border text-sm bg-white"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-semibold text-text-secondary mb-1">
+                                        Note to Patient (Optional)
+                                    </label>
+                                    <textarea
+                                        rows={2}
+                                        value={rescheduleNote}
+                                        onChange={(e) => setRescheduleNote(e.target.value)}
+                                        placeholder="Briefly explain why you are rescheduling..."
+                                        className="w-full px-3 py-2 rounded-xl border border-border text-sm bg-white"
+                                    />
+                                </div>
+                                <div className="flex gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowRescheduleForm(false)}
+                                        className="flex-1 py-2.5 bg-white border border-border text-text-secondary font-medium rounded-xl text-xs hover:bg-gray-100"
+                                    >
+                                        Cancel
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        disabled={rescheduling}
+                                        className="flex-[2] py-2.5 bg-primary hover:bg-primary/90 disabled:opacity-60 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5"
+                                    >
+                                        {rescheduling ? <Loader2 size={14} className="animate-spin" /> : null}
+                                        {rescheduling ? 'Updating...' : 'Confirm & Notify Patient'}
+                                    </button>
+                                </div>
+                            </form>
+                        )}
                         <Link href={returnUrl} className="w-full">
                             <button className="w-full py-3 bg-gray-100 hover:bg-gray-200 text-text-primary font-medium rounded-xl transition text-sm">
                                 Back to Dashboard

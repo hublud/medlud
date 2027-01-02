@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase';
 import { getAuthenticatedUser } from '@/lib/auth-server';
 import { resend } from '@/lib/resend';
 import { resolveRequestAppUrl } from '@/lib/paystack-verify';
+import { createUserNotificationAdmin } from '@/lib/user-notifications';
 
 function escapeHtml(value: string): string {
   return value
@@ -98,6 +99,19 @@ export async function POST(req: NextRequest) {
     const targetAptId = appointmentId || referral.appointment_id;
     const appUrl = resolveRequestAppUrl(req);
     const targetPath = targetAptId ? `/dashboard/appointments/${targetAptId}` : '/dashboard/patient';
+
+    if (referral.patient_id) {
+      await createUserNotificationAdmin({
+        userId: referral.patient_id,
+        title: `New ${requestTypeLabel}`,
+        message: `${doctorDisplayName} issued a ${requestTypeLabel.toLowerCase()} (${centerName}).${
+          referral.clinical_notes ? ` Notes: ${String(referral.clinical_notes).slice(0, 120)}` : ''
+        }`,
+        type: 'REFERRAL',
+        actionUrl: targetPath,
+      });
+    }
+
     const actionUrl = `${appUrl}${targetPath}`;
     const loginUrl = `${appUrl}/login?redirectTo=${encodeURIComponent(targetPath)}`;
     const year = new Date().getFullYear();

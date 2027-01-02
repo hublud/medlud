@@ -5,6 +5,7 @@ import { getAuthenticatedUser } from '@/lib/auth-server';
 import { resend } from '@/lib/resend';
 import { resolveRequestAppUrl } from '@/lib/paystack-verify';
 import { formatAppointmentDateTime } from '@/utils/dateUtils';
+import { createUserNotificationAdmin } from '@/lib/user-notifications';
 
 function escapeHtml(value: string): string {
   return value
@@ -276,6 +277,18 @@ export async function POST(req: NextRequest) {
       const doctorDisplayName =
         docRole === 'doctor' && !/^dr\.?\s/i.test(rawDocName) ? `Dr. ${rawDocName}` : rawDocName;
       const patientFirstName = (patient?.full_name || 'there').split(/\s+/)[0];
+
+      await createUserNotificationAdmin({
+        userId: appointment.user_id,
+        title: validPrescriptions.length > 0 ? 'Report & Prescription Ready' : 'Consultation Report Ready',
+        message: `${doctorDisplayName} has posted your consultation notes${
+          validPrescriptions.length > 0
+            ? ` and ${validPrescriptions.length} prescription${validPrescriptions.length === 1 ? '' : 's'}`
+            : ''
+        }. Tap to view.`,
+        type: validPrescriptions.length > 0 ? 'PRESCRIPTION' : 'APPOINTMENT',
+        actionUrl: `/dashboard/appointments/${appointmentId}`,
+      });
 
       if (patient?.email && process.env.RESEND_API_KEY) {
         const appUrl = resolveRequestAppUrl(req);
