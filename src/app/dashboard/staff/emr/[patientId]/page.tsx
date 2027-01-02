@@ -907,7 +907,13 @@ export default function DoctorEMRViewPage() {
                                 </div>
                                 <div>
                                     <span className="block text-[8px] font-extrabold uppercase text-slate-400">Phone Number</span>
-                                    <p className="font-bold text-slate-800">{patientProfile?.emergency_contact_phone || '--'}</p>
+                                    <p className="font-bold text-slate-800">{(() => {
+                                        const raw = (patientProfile?.emergency_contact_phone || '').trim();
+                                        if (!raw) return '--';
+                                        if (raw.length > 5) return `${raw.slice(0, 4)}${'*'.repeat(raw.length - 5)}${raw.slice(-1)}`;
+                                        if (raw.length > 2) return `${raw.slice(0, 1)}${'*'.repeat(raw.length - 2)}${raw.slice(-1)}`;
+                                        return '*'.repeat(raw.length);
+                                    })()}</p>
                                 </div>
                                 <div>
                                     <span className="block text-[8px] font-extrabold uppercase text-slate-400">Relationship</span>
