@@ -128,9 +128,11 @@ export default function PatientDashboardPage() {
           </div>
         )}
         {/* HERO WELCOME BANNER */}
-        <header className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-800 via-primary to-teal-600 text-white p-6 sm:p-8 shadow-lg shadow-primary/15">
-          <div className="pointer-events-none absolute -top-16 -right-16 w-72 h-72 rounded-full bg-white/10 blur-3xl" />
-          <div className="pointer-events-none absolute -bottom-20 left-1/4 w-64 h-64 rounded-full bg-emerald-300/15 blur-3xl" />
+        <header className="relative rounded-3xl bg-gradient-to-br from-emerald-800 via-primary to-teal-600 text-white p-5 sm:p-8 shadow-lg shadow-primary/15">
+          <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-3xl">
+            <div className="absolute -top-16 -right-16 w-72 h-72 rounded-full bg-white/10 blur-3xl" />
+            <div className="absolute -bottom-20 left-1/4 w-64 h-64 rounded-full bg-emerald-300/15 blur-3xl" />
+          </div>
 
           <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
             <div className="space-y-1.5 min-w-0">

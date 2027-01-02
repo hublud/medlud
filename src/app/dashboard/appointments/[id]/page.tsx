@@ -872,7 +872,7 @@ const getExpirationStatus = () => {
 
                                 {/* Lab Requests placeholder if none active */}
                                 {referrals.length === 0 && uploadedResults.length === 0 && (
-                                    <div className="bg-white rounded-2xl border border-border shadow-sm p-5 flex items-center justify-between gap-3">
+                                    <div className="bg-white rounded-2xl border border-border shadow-sm p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                         <div className="flex items-center gap-3">
                                             <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
                                                 <FlaskConical size={18} />

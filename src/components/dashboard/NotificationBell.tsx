@@ -266,8 +266,8 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ variant = 'l
 
       {isOpen && (
         <>
-          <div className="fixed inset-0 z-40" onClick={() => setIsOpen(false)} />
-          <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl shadow-2xl border border-border z-50 overflow-hidden text-left text-text-primary">
+          <div className="fixed inset-0 z-50 bg-black/20 sm:bg-transparent" onClick={() => setIsOpen(false)} />
+          <div className="fixed inset-x-3 top-16 sm:inset-x-auto sm:top-auto sm:absolute sm:right-0 sm:mt-2 sm:w-96 bg-white rounded-2xl shadow-2xl border border-border z-[60] overflow-hidden text-left text-text-primary max-h-[calc(100dvh-5.5rem)] flex flex-col">
             <div className="p-3.5 border-b border-border bg-gray-50/80 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <h3 className="font-bold text-sm text-text-primary">Notifications</h3>
@@ -314,7 +314,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ variant = 'l
               </div>
             )}
 
-            <div className="max-h-[360px] overflow-y-auto divide-y divide-border">
+            <div className="flex-1 max-h-[60dvh] sm:max-h-[360px] overflow-y-auto divide-y divide-border">
               {loading ? (
                 <div className="p-8 text-center text-text-secondary">
                   <Loader2 size={22} className="mx-auto mb-2 animate-spin text-primary" />

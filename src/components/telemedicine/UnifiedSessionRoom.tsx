@@ -637,7 +637,7 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
         // 1. Doctor / Nurse has NOT started the session yet
         if (!providerStarted && isStaff) {
             return (
-                <div className="max-w-lg mx-auto my-8 bg-white rounded-3xl shadow-xl border border-border p-6 sm:p-8 text-center space-y-6">
+                <div className="max-w-lg mx-3 sm:mx-auto my-6 sm:my-8 bg-white rounded-3xl shadow-xl border border-border p-5 sm:p-8 text-center space-y-5 sm:space-y-6">
                     <div className="w-16 h-16 bg-emerald-50 text-primary rounded-2xl flex items-center justify-center mx-auto">
                         <TypeIcon size={30} />
                     </div>
@@ -783,7 +783,7 @@ export const UnifiedSessionRoom: React.FC<UnifiedSessionRoomProps> = ({ consulta
         // 2. Patient joined BEFORE doctor / nurse started the session
         if (!providerStarted && !isStaff) {
             return (
-                <div className="max-w-lg mx-auto my-8 bg-white rounded-3xl shadow-xl border border-border p-6 sm:p-8 text-center space-y-6">
+                <div className="max-w-lg mx-3 sm:mx-auto my-6 sm:my-8 bg-white rounded-3xl shadow-xl border border-border p-5 sm:p-8 text-center space-y-5 sm:space-y-6">
                     {paymentBanner && (
                         <div
                             className={`rounded-xl p-3 text-xs sm:text-sm font-medium border flex items-center justify-center gap-2 ${

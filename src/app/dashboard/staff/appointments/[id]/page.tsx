@@ -476,30 +476,30 @@ export default function CaseReviewPage() {
 
     return (
         <div className="min-h-screen bg-gray-50/50 pb-20 animate-in fade-in duration-500">
-            <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
+            <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-8">
                 {/* Header */}
-                <div className="flex items-center justify-between mb-6">
-                    <div className="flex items-center gap-4">
-                        <Link href="/dashboard/staff">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+                    <div className="flex items-start sm:items-center gap-3 sm:gap-4 min-w-0">
+                        <Link href="/dashboard/staff" className="shrink-0">
                             <Button variant="outline" size="sm" className="rounded-full w-10 h-10 p-0 flex items-center justify-center">
                                 <ArrowLeft size={18} />
                             </Button>
                         </Link>
-                        <div>
-                            <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
+                        <div className="min-w-0">
+                            <h1 className="text-xl sm:text-2xl font-bold text-gray-900 flex flex-wrap items-center gap-2 break-words">
                                 {appointment.title}
-                                <span className="text-sm font-medium px-2 py-0.5 rounded-full bg-orange-100 text-orange-700 border border-orange-200 uppercase">
+                                <span className="text-xs sm:text-sm font-medium px-2 py-0.5 rounded-full bg-orange-100 text-orange-700 border border-orange-200 uppercase">
                                     {appointment.priority} PRIORITY
                                 </span>
                             </h1>
-                            <p className="text-gray-500 text-sm flex items-center gap-2">
-                                <User size={14} /> {getPatientName()} • Case ID: #{appointment.id.slice(0, 8)}...
+                            <p className="text-gray-500 text-xs sm:text-sm flex flex-wrap items-center gap-1.5 mt-1">
+                                <User size={14} className="shrink-0" /> {getPatientName()} • Case ID: #{appointment.id.slice(0, 8)}...
                             </p>
                         </div>
                     </div>
-                    <div className="flex gap-2">
-                        <Link href={`/dashboard/staff/emr/${appointment.user_id}`}>
-                            <Button variant="outline" size="sm" className="text-emerald-600 hover:bg-emerald-50 border-emerald-100 font-bold transition-all">
+                    <div className="flex gap-2 w-full sm:w-auto">
+                        <Link href={`/dashboard/staff/emr/${appointment.user_id}`} className="w-full sm:w-auto">
+                            <Button variant="outline" size="sm" className="w-full sm:w-auto text-emerald-600 hover:bg-emerald-50 border-emerald-100 font-bold transition-all justify-center">
                                 <FileText size={16} className="mr-1.5" /> View EMR Profile
                             </Button>
                         </Link>
@@ -564,12 +564,12 @@ export default function CaseReviewPage() {
                         {/* Consultation Chat (Chat only) or Call Session & Transcript (Video/Audio/Voice) */}
                         {['video', 'audio', 'voice', 'call'].includes((appointment.type || '').toLowerCase()) ? (
                             <div className="bg-white p-6 rounded-xl border border-gray-100 shadow-sm space-y-4">
-                                <div className="flex items-center justify-between">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                     <h3 className="text-base font-bold text-gray-900">
                                         {(appointment.type || '').toLowerCase() === 'video' ? 'Video' : 'Audio'} Consultation Session &amp; Transcript
                                     </h3>
-                                    <Link href={`/dashboard/telemedicine/session/${appointment.id}`}>
-                                        <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white">
+                                    <Link href={`/dashboard/telemedicine/session/${appointment.id}`} className="w-full sm:w-auto">
+                                        <Button size="sm" className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white">
                                             {['active', 'in_progress'].includes((appointment.status || '').toLowerCase())
                                                 ? `Join ${(appointment.type || '').toLowerCase() === 'video' ? 'Video' : 'Audio'} Call`
                                                 : `Start ${(appointment.type || '').toLowerCase() === 'video' ? 'Video' : 'Audio'} Session`}
